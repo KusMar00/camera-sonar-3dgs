@@ -29,6 +29,7 @@ Rejected first attempt: ICP with free scale converged to 31-46 cm depending on t
 and the overlay showed it wrong. A small point residual does not prove a correct scale.
 """
 import json
+import sys
 from pathlib import Path
 
 import cv2
@@ -290,8 +291,62 @@ def write_gt(scene: Path, model: str = "incindiary.obj") -> Path:
     return scene / "gt_mesh.npz"
 
 
+# ------------------------------------------------------------------------------------------------------------- view
+
+def read_gaussians(ply: Path) -> dict:
+    """3DGS point_cloud.ply (binary, all float32 properties) -> {property: array}."""
+    names = []
+    with open(ply, "rb") as f:
+        while (line := f.readline().decode().strip()) != "end_header":
+            if line.startswith("element vertex"):
+                n = int(line.split()[2])
+            elif line.startswith("property"):
+                names.append(line.split()[2])
+        data = np.frombuffer(f.read(), np.float32, n * len(names)).reshape(n, len(names))
+    return {k: data[:, i] for i, k in enumerate(names)}
+
+
+def view(scene: Path, models: dict, out: Path, min_opacity: float = 0.5, radius: float = 0.15, max_mm: float = 30):
+    """Rerun recording (.rrd) of the ground truth and what the models put there:
+      gt/mesh         the aligned target model (grey)
+      gt/colmap       COLMAP casing points used to check the fit (orange)
+      models/<name>   Gaussian centres with opacity > min_opacity within `radius` of the mesh, coloured by distance
+                      to the nearest mesh vertex: light yellow = on the surface, dark blue = >= max_mm (cividis,
+                      colour-vision safe). Centres, not the rendered surface: large or faint Gaussians are not shown
+    Open with `rerun <out>`."""
+    import matplotlib
+    import rerun as rr
+    gt = np.load(scene / "gt_mesh.npz")
+    V, F = gt["vertices"].astype(np.float32), gt["faces"]
+    rr.init("uxo_gt_geometry")
+    rr.log("gt/mesh", rr.Mesh3D(vertex_positions=V, triangle_indices=F, vertex_colors=[160, 160, 160]), static=True)
+    rr.log("gt/colmap", rr.Points3D(casing_points(scene), colors=[230, 159, 0], radii=0.0008), static=True)
+    tree, cmap = cKDTree(V), matplotlib.colormaps["cividis_r"]
+    for name, ply in models.items():
+        g = read_gaussians(ply)
+        xyz = np.c_[g["x"], g["y"], g["z"]]
+        d = tree.query(xyz)[0]
+        keep = (1 / (1 + np.exp(-g["opacity"])) > min_opacity) & (d < radius)
+        col = (cmap(np.clip(d[keep] * 1000 / max_mm, 0, 1))[:, :3] * 255).astype(np.uint8)
+        rr.log(f"models/{name}", rr.Points3D(xyz[keep], colors=col, radii=0.0008), static=True)
+        print(f"{name}: {keep.sum()} opaque Gaussians within {radius} m; distance to mesh median "
+              f"{np.median(d[keep]) * 1000:.1f} mm")
+    rr.save(str(out))
+
+
 if __name__ == "__main__":
     scene = Path("prepared/uxo/20lbs_incendiary_2023-09-21_120653_colmap")
-    out = write_gt(scene)
-    print(out)
-    print(open(scene / "gt_mesh.json").read())
+    if sys.argv[1:2] == ["view"]:
+        runs = Path.home() / "Dev/underwater-splatting/output"
+        models = {name: sorted((runs / run / "point_cloud").glob("iteration_*"),
+                               key=lambda p: int(p.name.split("_")[1]))[-1] / "point_cloud.ply"
+                  for name, run in (("camera_only", "uxo_incendiary_colmap_camonly"),
+                                    ("sonar_old_code", "uxo_incendiary_colmap_both_63k"),
+                                    ("sonar_fixed_T", "uxo_incendiary_colmap_both_63k_gradfix_T"),
+                                    ("sonar_fixed_T_dcam", "uxo_incendiary_colmap_both_63k_gradfix_T_dcam"))}
+        Path("outputs").mkdir(exist_ok=True)
+        view(scene, models, Path("outputs/uxo_gt_geometry.rrd"))
+    else:
+        out = write_gt(scene)
+        print(out)
+        print(open(scene / "gt_mesh.json").read())
