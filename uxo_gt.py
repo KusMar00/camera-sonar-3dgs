@@ -251,6 +251,115 @@ def fit_silhouette(scene: Path, world0: np.ndarray, train: list, hold: list, rol
             "iou_start_hold": iou(world0, hold), "masks": masks}
 
 
+# ------------------------------------------------------------------------------------------------------------ sonar
+
+def mesh_surface_samples(V: np.ndarray, F: np.ndarray, n: int = 1_500_000, seed: int = 0) -> np.ndarray:
+    """n points uniformly on the mesh surface (triangles by area, uniform barycentric coordinates)."""
+    rng = np.random.default_rng(seed)
+    a, b, c = V[F[:, 0]], V[F[:, 1]], V[F[:, 2]]
+    area = 0.5 * np.linalg.norm(np.cross(b - a, c - a), axis=1)
+    tri = rng.choice(len(F), n, p=area / area.sum())
+    s, r2 = np.sqrt(rng.random(n)), rng.random(n)
+    return (1 - s)[:, None] * a[tri] + (s * (1 - r2))[:, None] * b[tri] + (s * r2)[:, None] * c[tri]
+
+
+def sonar_edges(scene: Path, frames: list, delta: np.ndarray = np.zeros(3), mad_k: float = 5.0, n_elev: int = 40,
+                window: float = 0.15) -> dict:
+    """Measured ARIS echo vs the GT mesh, per beam and frame (no 3DGS model involved).
+    Mesh: surface samples in the sonar frame (sonar_transform_matrix, origin shifted by `delta` in sonar axes), per
+    (beam, elevation cell) the nearest sample within the vertical aperture = first hit; per beam the nearest first hit
+    (leading edge, range g) and its unit direction u. Measured: polar frame cleaned as in training (MAD k=5), first
+    range bin >= 50 % of the beam's max within +-window of g. Beams with < 4 elevation hits (grazing) are skipped.
+    Returns residual e = measured - mesh [m], u (sonar axes), frame index and time per beam-frame."""
+    import sys
+    sys.path.insert(0, str(Path.home() / "Dev/underwater-splatting/scene"))
+    from sonar_camera_reader import clean_mad                         # the training reader's cleaning
+    meta = json.load(open(scene / "transforms.json"))
+    ranges, bearings = np.array(meta["sonar"]["ranges"]), np.array(meta["sonar"]["bearings"])
+    vfov = meta["sonar"]["vertical_fov"]
+    gt = np.load(scene / "gt_mesh.npz")
+    P = mesh_surface_samples(gt["vertices"].astype(float), gt["faces"])
+    out = {"e": [], "u": [], "frame": [], "time": []}
+    for k in frames:
+        f = meta["frames"][k]
+        s2w = np.array(f["sonar_transform_matrix"])
+        p = (P - s2w[:3, 3]) @ s2w[:3, :3] - delta                     # world -> sonar axes, origin moved by delta
+        r = np.linalg.norm(p, axis=1)
+        th = np.arctan2(p[:, 0], p[:, 2])
+        ph = np.arctan2(p[:, 1], np.hypot(p[:, 0], p[:, 2]))
+        ok = (np.abs(ph) < vfov / 2) & (th > bearings[0]) & (th < bearings[-1]) & (p[:, 2] > 0)
+        if ok.sum() < 100:
+            continue
+        idx = np.nonzero(ok)[0]
+        bi = np.abs(th[idx, None] - bearings[None]).argmin(1)
+        ei = ((ph[idx] + vfov / 2) / vfov * n_elev).astype(int).clip(0, n_elev - 1)
+        order = np.lexsort((r[idx], ei, bi))                           # nearest sample first in each cell
+        cell = bi[order] * n_elev + ei[order]
+        first = order[np.r_[True, cell[1:] != cell[:-1]]]              # one first hit per (beam, elevation) cell
+        polar = clean_mad(np.load(scene / f["sonar_file_path"]), mad_k)
+        for b in np.unique(bi[first]):
+            hits = idx[first[bi[first] == b]]
+            if len(hits) < 4:
+                continue
+            j = hits[np.argmin(r[hits])]
+            col = np.where(np.abs(ranges - r[j]) <= window, polar[:, b], 0)
+            if col.max() <= 0:
+                continue
+            out["e"].append(ranges[np.argmax(col >= 0.5 * col.max())] - r[j])
+            out["u"].append(p[j] / r[j])
+            out["frame"].append(k)
+            out["time"].append(f["time"])
+    return {key: np.array(v) for key, v in out.items()}
+
+
+def fit_sonar_translation(scene: Path, frames: list, iters: int = 3, axes: tuple = (0, 1, 2)) -> dict:
+    """Translation delta of the sonar origin (sonar axes) that makes the mesh's leading edges match the measured
+    echoes. Moving the origin by delta changes a range by about -u . delta, so per iteration a robust (Huber, IRLS)
+    least-squares solve of u . delta = -e on the current residuals, then exact re-evaluation with the new delta.
+    Rotation is not fitted: a rotation about the sonar origin changes no range, only which beam sees a point.
+    `axes`: the sonar axes fitted (0 x right, 1 y down, 2 z boresight), others held at 0. Identifiability depends on
+    the spread of echo directions u: for the UXO casing (always near the boresight, ~1.1 m) u = (0.003 +- 0.074,
+    0.018 +- 0.016, 0.997), so y is unobservable (an unconstrained fit wanders to -23 cm), x weak, z well determined."""
+    delta, hist = np.zeros(3), []
+    for _ in range(iters):
+        m = sonar_edges(scene, frames, delta)
+        e, U = m["e"], m["u"]
+        A, step = U[:, list(axes)], np.zeros(len(axes))
+        for _ in range(20):                                            # IRLS, Huber at 1 cm
+            res = A @ step + e
+            w = np.minimum(1, 0.01 / np.maximum(np.abs(res), 1e-9))
+            step = np.linalg.lstsq(A * np.sqrt(w)[:, None], -e * np.sqrt(w), rcond=None)[0]
+        step = np.bincount(list(axes), step, minlength=3)
+        delta = delta + step
+        hist.append({"median_residual_m": float(np.median(e)), "delta_m": delta.tolist()})
+    return {"delta": delta, "history": hist, "axes": list(axes),
+            "singular_values": np.linalg.svd(U[:, list(axes)], compute_uv=False).tolist()}
+
+
+def write_sonar_corrected_scene(scene: Path, delta: np.ndarray, info: dict, suffix: str = "_sonarcal") -> Path:
+    """Copy of `scene` (images, sonar frames, points symlinked) whose sonar poses have their origin moved by `delta`
+    (sonar axes): sonar_transform_matrix <- sonar_transform_matrix @ Translation(delta), i.e. T_camera_sonar's
+    translation corrected; camera poses, intrinsics and everything else unchanged. The correction is recorded in
+    transforms.json poses["sonar_translation_correction"]."""
+    out = scene.with_name(scene.name + suffix)
+    out.mkdir(exist_ok=True)
+    for item in scene.iterdir():
+        if item.name not in ("transforms.json",) and not (out / item.name).exists():
+            (out / item.name).symlink_to(item.resolve())
+    meta = json.load(open(scene / "transforms.json"))
+    D = np.eye(4)
+    D[:3, 3] = delta
+    for f in meta["frames"]:
+        f["sonar_transform_matrix"] = (np.array(f["sonar_transform_matrix"]) @ D).tolist()
+    if "T_camera_sonar" in meta["poses"]:
+        meta["poses"]["T_camera_sonar_uncorrected"] = meta["poses"]["T_camera_sonar"]
+        meta["poses"]["T_camera_sonar"] = (np.array(meta["poses"]["T_camera_sonar"]) @ D).tolist()
+    meta["poses"]["sonar_translation_correction"] = {"delta_sonar_axes_m": np.asarray(delta).tolist(),
+                                                     "source_scene": str(scene), **info}
+    json.dump(meta, open(out / "transforms.json", "w"), indent=1)
+    return out
+
+
 # ------------------------------------------------------------------------------------------------------------- main
 
 def place_mesh(scene: Path, model: str = "incindiary.obj") -> dict:
