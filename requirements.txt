@@ -13,6 +13,7 @@ tqdm
 py7zr
 gdown
 rosbags
+h5py               # Chepstow sonar.h5
 
 # 3D model loading / visualization
 trimesh
