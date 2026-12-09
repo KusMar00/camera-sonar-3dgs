@@ -47,7 +47,15 @@ don't pick silently.
   upstream unchanged, so `git diff` of that commit shows all thesis changes). Its `scene/sonar_camera_reader.py`
   reads the exported scenes into Z-Splat (sonar as a pinhole view + per-column range histograms).
 - `viz.py`: Rerun visualisation of exported scenes, showing exactly what a 3DGS method receives.
-- `prepare_datasets.ipynb`: download, inspect and export the datasets.
+- `prepare_datasets.ipynb`: download, inspect and export the datasets. `prepare_uxo.ipynb`: the UXO steps (sync,
+  COLMAP, sonar cleaning) for the main recording `20lbs_incendiary_2023-09-21_120653`.
+- `uxo_gt.py`: places the UXO target mesh in the scene frame (ground truth for geometry) and fits the sonar
+  boresight correction (-3.44 cm, scenes `*_sonarcal`). `uxo_turbidity.py`: synthetic turbidity levels T1/T3/T5.
+- `chepstow.py`: Chepstow quarry ROV dataset (frames, COLMAP, INS check, sonar poses, export, tilt fit).
+- `drafts/`: thesis writing state, decisions, LaTeX drafts and fact sheets. Start with `drafts/README.md`.
+
+Main experiment, results and diagnoses: method repo `docs/uxo_turbidity_results.md`; Z-Splat gradient bugs:
+`docs/zsplat_sonar_gradients.md`; Chepstow baseline: `docs/chepstow_baseline.md`; method repo has its own CLAUDE.md.
 
 Raw data lives in `/data/datasets/` (e.g. `/data/datasets/uxo/recordings/<target>/<recording>/`),
 outside the repo. `prepared/`, `outputs/` and `renders/` are generated.

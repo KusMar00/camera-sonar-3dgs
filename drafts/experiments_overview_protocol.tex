@@ -1,0 +1,169 @@
+% Draft (Claude, 2026-12-09) for:
+%   5.1 Overview of the Experiments
+%   5.2 Evaluation Protocol
+% Facts checked against ~/Dev/underwater-splatting (metrics.py, render.py, scripts/uxo_geometry_eval.py,
+% scripts/uxo_turbidity_compare.py, docs/zsplat_sonar_gradients.md) and camera-sonar-3dgs/uxo_turbidity.py.
+% Assumes: synthetic turbidity is described in the Data chapter (sec:synthetic-turbidity), the GT mesh too
+% (sec:uxo-gt). \ref labels are guesses: replace with yours. \todo{} = confirm or decide.
+
+%======================================================================
+\section{Overview of the Experiments}
+\label{sec:exp-overview}
+%======================================================================
+
+The experiments fall into two groups. The first validates our implementation: since all methods are compared within
+one code base (Section~\ref{sec:implementation}), we first check that our port of SeaSplat reproduces the original
+implementation, and that the corrected sonar gradients of Z-Splat (Section~\ref{sec:combined}) improve on the original
+ones. The second group addresses the research questions. Its main experiment is a turbidity study on the UXO dataset,
+in which the four configurations of Table~\ref{tab:configurations} (camera-only 3DGS, SeaSplat, Z-Splat and the
+combined model) are trained at four levels of synthetic turbidity: the original clear water and the levels T1, T3 and
+T5 described in Section~\ref{sec:synthetic-turbidity}. Because the turbidity is synthetic, the scene geometry and the
+sensor poses are identical at every level, and the ground-truth mesh of the target applies to all of them. Any change
+in the results between levels is therefore caused by the water alone.
+\todo{Add the real-data experiment here if you keep Sonar-MASt3R or Chepstow.}
+
+Table~\ref{tab:experiments} relates each experiment to the research questions of Section~\ref{sec:rq}.
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{p{0.32\linewidth}p{0.18\linewidth}p{0.40\linewidth}}
+    \toprule
+    Experiment & Data & Purpose \\
+    \midrule
+    SeaSplat port vs.\ original & SeaThru-NeRF Panama & Validates the water model used in SeaSplat and the combined model \\
+    Sonar gradient corrections & UXO, clear & Validates the sonar supervision used in Z-Splat and the combined model \\
+    Turbidity study, geometric evaluation & UXO, clear to T5 & RQ1 (how each method degrades), RQ2 (combined vs.\ either part) \\
+    Turbidity study, photometric and qualitative evaluation & UXO, clear to T5 & RQ3 (what the water model and the sonar each contribute) \\
+    \bottomrule
+  \end{tabular}
+  \caption{Experiments and the questions they answer.}
+  \label{tab:experiments}
+\end{table}
+
+The four configurations form a $2 \times 2$ design, with the water model and the sonar each switched on or off. This
+allows the contribution of each part to be read off directly: comparing SeaSplat with 3DGS isolates the effect of the
+water model without sonar, comparing Z-Splat with 3DGS isolates the effect of the sonar without the water model, and
+the combined model shows whether the two effects add up.
+
+Before running the experiments, we expected the following:
+\todo{These must be what you expected BEFORE seeing results. Rewrite them in your own terms or drop them.}
+%
+\begin{itemize}
+  \item \textbf{H1.} The geometric accuracy of all methods decreases with turbidity, and the camera-only model
+        degrades fastest, since it has neither a model of the water nor an independent source of geometry.
+  \item \textbf{H2.} Under turbidity, the combined model is more accurate than SeaSplat and Z-Splat, since the sonar
+        constrains the depth on which the water model depends.
+  \item \textbf{H3.} The sonar mainly improves geometry, while the water model mainly improves appearance, and the
+        contribution of both grows as visibility decreases.
+\end{itemize}
+
+
+%======================================================================
+\section{Evaluation Protocol}
+\label{sec:eval-protocol}
+%======================================================================
+
+All methods are evaluated on the same held-out camera views. With the split of Section~\ref{sec:uxo-data}, every tenth
+frame is held out, which gives 25 test views out of 257. Sonar views are used for training only, since the purpose of
+the sonar is to improve the reconstruction as seen by the camera, and a rendered sonar image cannot be compared across
+configurations that do not use sonar. Each model is evaluated once, after the final training iteration.
+
+\subsection{Photometric Evaluation}
+\label{sec:eval-photometric}
+
+To measure novel-view synthesis, each test view is rendered and compared with the captured image using the three
+standard metrics of 3DGS~\cite{kerbl3Dgaussians}: peak signal-to-noise ratio (PSNR), structural similarity
+(SSIM)~\cite{wang2004ssim} and the learned perceptual image patch similarity (LPIPS)~\cite{zhang2018lpips} with a VGG
+backbone. \todo{Add the SSIM and LPIPS citations to the bibliography.} For SeaSplat and the combined model, the
+compared image is the rendered underwater image $\hat I$, i.e.\ the restored image with the water model applied,
+since this is what the camera would capture.
+
+These metrics measure how well a model reproduces the captured images, including the water. In turbid conditions,
+the test images are themselves dominated by backscatter, and a model can reach a high score by reproducing the haze
+without representing the target behind it. A high PSNR under turbidity therefore does not by itself indicate a good
+reconstruction, and we interpret the photometric results only together with the geometric ones.
+
+\todo{Optional: restoration metric. Because the turbidity is synthetic, the clear image is known for every turbid
+view. The restored image $\hat J$ of SeaSplat and the combined model (already saved by render.py) could be scored
+against it with the same three metrics. Not computed yet; decide whether to add it.}
+
+\subsection{Geometric Evaluation}
+\label{sec:eval-geometric}
+
+Geometric accuracy is measured against the ground-truth mesh of the target (Section~\ref{sec:uxo-gt}). Only the
+target has ground truth, so the evaluation is restricted to it; the tank floor, walls and the stand are not scored.
+
+\paragraph{Rendered depth.} A 3DGS model has no explicit surface, so a depth has to be derived from the rendering.
+The common choice is the opacity-weighted mean depth along each ray. It is, however, sensitive to faint Gaussians in
+front of the surface, which pull it towards the camera, and to a partly transparent surface, which pulls it towards
+the background. Both occur under turbidity. We therefore use the \emph{median depth}: the depth of the Gaussian at
+which the transmittance along the ray first falls below $0.5$,
+%
+\begin{equation}
+  \hat z_{\text{med}}(\mathbf{p}) = t_{z,k}, \qquad
+  k = \min\{\, i : T_{i+1}(\mathbf{p}) < 0.5 \,\},
+  \label{eq:median-depth}
+\end{equation}
+%
+with $T_{i+1} = \prod_{j \le i}(1 - \alpha_j)$ as in Equation~\eqref{eq:alpha-blending}. It is the first point at which
+the ray is more than half blocked, and it does not move when faint Gaussians are added in front of the surface or a
+weak tail is left behind it. The rasteriser computes it as a range from the camera centre, which we convert to depth
+along the optical axis. The median depth is used only for evaluation; no loss depends on it.
+
+\paragraph{Depth error.} For every test view, the ground-truth depth is obtained by projecting the mesh into the
+view with the same camera model and keeping the nearest surface per pixel. A pixel is scored if the mesh covers it,
+it is not within 2 pixels of the target outline, where render and background mix, and the rendered opacity exceeds
+$0.5$. The last condition excludes pixels where the model shows mostly nothing; their share is reported separately as
+the \emph{coverage}, the fraction of target pixels that are scored. On the scored pixels we report the median absolute
+depth error, and, to see whether a model places the target too close or too far, the median signed error. The values
+are averaged over the test views. A view in which no target pixel is opaque has no defined depth error and is
+excluded from the average; such views are reported.
+
+\paragraph{Chamfer distance and F-score.} The depth error measures how far the visible surface is from the truth in
+each view, but not whether the model as a whole has the right shape. For this, the median-depth maps of all test
+views are back-projected into a point cloud of the model, and the ground-truth depth maps of the same views into a
+point cloud of the visible part of the mesh. Model points outside the oriented bounding box of the mesh, enlarged by
+$2\,\mathrm{cm}$, are discarded, since the floor and walls have no ground truth. Following Z-Splat~\cite{qu2024zsplat},
+we report the Chamfer distance
+%
+\begin{equation}
+  d_{\text{CD}} =
+  \underbrace{\frac{1}{|\mathcal{P}|} \sum_{\mathbf{p} \in \mathcal{P}} \min_{\mathbf{q} \in \mathcal{Q}}
+  \lVert \mathbf{p} - \mathbf{q} \rVert}_{\text{accuracy}}
+  \;+\;
+  \underbrace{\frac{1}{|\mathcal{Q}|} \sum_{\mathbf{q} \in \mathcal{Q}} \min_{\mathbf{p} \in \mathcal{P}}
+  \lVert \mathbf{q} - \mathbf{p} \rVert}_{\text{completeness}},
+\end{equation}
+%
+where $\mathcal{P}$ is the model point cloud and $\mathcal{Q}$ the ground-truth point cloud, and the F-score at a
+threshold of $5\,\mathrm{mm}$, the harmonic mean of precision (the share of model points within $5\,\mathrm{mm}$ of the
+ground truth) and recall (the share of ground-truth points within $5\,\mathrm{mm}$ of the model). Because the
+ground-truth points come from the same test views, completeness asks whether the surface the cameras see is
+reconstructed, not whether the unseen underside of the target is.
+
+The accuracy of the ground truth itself bounds what these metrics can resolve. The placement of the mesh agrees with
+the COLMAP reconstruction to a median of about $3\,\mathrm{mm}$, and its scale is uncertain by about $5\,\%$
+(Section~\ref{sec:uxo-gt}). Differences between methods of a few millimetres should therefore be interpreted with
+care.
+
+\subsection{Qualitative Evaluation}
+\label{sec:eval-qualitative}
+
+3DGS is primarily a method for photorealistic novel-view synthesis, and metrics averaged over many views can hide
+failure modes such as floaters, missing parts of the scene or a target replaced by haze. For selected test views, we
+therefore show the renders of all configurations side by side with the captured image, for every turbidity level.
+Next to each render we show the median-depth error on the target as a colour map with a diverging scale clipped at
+$\pm 30\,\mathrm{mm}$, in which one hue marks surfaces in front of the ground truth and the other surfaces behind it,
+and pixels where the model is transparent are marked separately. \todo{Name the actual colours once the figure is final.}
+This shows where a model places its geometry, which the photometric metrics cannot.
+
+\subsection{Statistical Treatment}
+\label{sec:eval-stats}
+
+Each configuration is trained once per turbidity level. To judge whether a difference between two configurations
+exceeds the variation between test views, we compute the per-view difference of a metric between the two models on
+the same 25 test views and report its mean with a 95\,\% confidence interval from a bootstrap over the test views.
+\todo{Number of bootstrap resamples?}
+This captures the variation over views, but not the variation between training runs with different random seeds.
+\todo{Seed variation: one repeat run on Chepstow differed by 0.1 dB PSNR. Either run 2-3 seeds for the UXO
+configurations or state this as a limitation.}
