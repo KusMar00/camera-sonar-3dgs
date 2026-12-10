@@ -389,6 +389,60 @@ def _interp_poses(t: np.ndarray, T: np.ndarray, tq: np.ndarray) -> np.ndarray:
     return out
 
 
+def _mast3r_timing(seq: Path, camera_latency: float, sonar_latency: float) -> dict:
+    """Stamps, true capture times (stamp - latency) [s since the first camera stamp], FK poses and the FK model's
+    fixed camera -> sonar transform of a bag export."""
+    from scipy.spatial.transform import Rotation
+
+    p = np.load(Path(seq) / "poses.npz")
+    t0 = p["cam_stamp_ns"][0]
+    tc_stamp, ts_stamp = (p["cam_stamp_ns"] - t0) / 1e9, (p["sonar_stamp_ns"] - t0) / 1e9
+    T_fk_cam = sonar_mast3r.pose_matrices(p["cam_pos"], p["cam_quat"])
+    T_fk_son = sonar_mast3r.pose_matrices(p["sonar_pos"], p["sonar_quat"]) @ T_FLU_RDF
+    # camera -> sonar of the FK model: both FK poses at the camera stamps (FK poses are timed by their stamps)
+    inside = (tc_stamp >= ts_stamp[0]) & (tc_stamp <= ts_stamp[-1])
+    T_cs = np.linalg.inv(T_fk_cam[inside]) @ _interp_poses(ts_stamp, T_fk_son, tc_stamp[inside])
+    T_cam_sonar = np.eye(4)
+    T_cam_sonar[:3, :3] = Rotation.from_matrix(T_cs[:, :3, :3]).mean().as_matrix()
+    T_cam_sonar[:3, 3] = np.median(T_cs[:, :3, 3], axis=0)
+    return {"t0_ns": t0, "tc_stamp": tc_stamp, "ts_stamp": ts_stamp, "tc": tc_stamp - camera_latency,
+            "ts": ts_stamp - sonar_latency, "T_fk_cam": T_fk_cam, "T_cam_sonar": T_cam_sonar}
+
+
+def _write_mast3r_timed(seq: Path, calibration: Path, out_root: Path, name: str, meta: dict, tm: dict,
+                        cam: np.ndarray, T_wc: np.ndarray, max_gap: float, posed: str = "posed", **kwargs) -> dict:
+    """Write a Sonar-MASt3R scene from camera poses T_wc of camera frames `cam` (at their true times tm["tc"]):
+    each camera frame gets the sonar frame closest in true time; the sonar pose is the camera trajectory
+    interpolated at the sonar's true time times the FK camera -> sonar transform. Frames whose sonar time is not
+    between two posed camera frames at most `max_gap` apart are dropped (no interpolation across gaps)."""
+    tc, ts = tm["tc"], tm["ts"]
+    k = np.clip(np.searchsorted(ts, tc[cam]), 1, len(ts) - 1)
+    son = np.where(np.abs(ts[k] - tc[cam]) < np.abs(ts[k - 1] - tc[cam]), k, k - 1)
+    b = np.searchsorted(tc[cam], ts[son])                                              # bracketing camera frames
+    ok = (b > 0) & (b < len(cam))
+    ok[ok] &= (tc[cam][b[ok]] - tc[cam][b[ok] - 1]) <= max_gap
+    T_ws = _interp_poses(tc[cam], T_wc, ts[son][ok]) @ tm["T_cam_sonar"]
+    K, dist, size = sonar_mast3r.load_calibration(calibration)
+
+    def frames():
+        for n, (ci, si) in enumerate(zip(cam[ok], son[ok])):
+            yield {
+                "image": cv2.cvtColor(cv2.imread(str(seq / f"cam_frames/frame_{ci:06d}.png")), cv2.COLOR_BGR2RGB),
+                "sonar": sonar_mast3r.fan_to_polar(cv2.imread(str(seq / f"sonar_frames/frame_{si:06d}.png")))[:, ::-1],
+                "T_world_camera": T_wc[ok][n],
+                "T_world_sonar": T_ws[n],
+                "time": tm["tc_stamp"][ci],
+                "source_index": int(ci),
+            }
+
+    meta = {**MAST3R_META, "sequence": name, **meta}
+    meta["poses"] = {**meta["poses"], "T_camera_sonar": tm["T_cam_sonar"].tolist(),
+                     "frames": f"{ok.sum()} of {len(tc)} camera frames ({posed} {len(cam)}; "
+                               f"{(~ok).sum()} dropped: sonar time in a gap of un{posed.split()[-1]} frames)"}
+    return write_scene(Path(out_root) / "sonar_mast3r" / name, frames(), K=K, dist=dist, fisheye=False,
+                       image_size=size, sonar=_mast3r_sonar(), meta=meta, **kwargs)
+
+
 def export_sonar_mast3r_colmap(seq: Path, calibration: Path, colmap_model: Path, out_root: Path,
                                name: str | None = None, camera_latency: float = 0.185, sonar_latency: float = 0.110,
                                max_gap: float = 0.25, **kwargs) -> dict:
@@ -411,64 +465,118 @@ def export_sonar_mast3r_colmap(seq: Path, calibration: Path, colmap_model: Path,
     Frame conventions and the bearing mirror as in export_sonar_mast3r.
     """
     seq = Path(seq)
-    p = np.load(seq / "poses.npz")
-    t0 = p["cam_stamp_ns"][0]
-    tc_stamp, ts_stamp = (p["cam_stamp_ns"] - t0) / 1e9, (p["sonar_stamp_ns"] - t0) / 1e9
-    tc, ts = tc_stamp - camera_latency, ts_stamp - sonar_latency                      # true capture times
-    T_fk_cam = sonar_mast3r.pose_matrices(p["cam_pos"], p["cam_quat"])
-    T_fk_son = sonar_mast3r.pose_matrices(p["sonar_pos"], p["sonar_quat"]) @ T_FLU_RDF
-
-    # camera -> sonar of the FK model: both FK poses at the camera stamps (FK poses are timed by their stamps)
-    from scipy.spatial.transform import Rotation
-    inside = (tc_stamp >= ts_stamp[0]) & (tc_stamp <= ts_stamp[-1])
-    T_cs = np.linalg.inv(T_fk_cam[inside]) @ _interp_poses(ts_stamp, T_fk_son, tc_stamp[inside])
-    T_cam_sonar = np.eye(4)
-    T_cam_sonar[:3, :3] = Rotation.from_matrix(T_cs[:, :3, :3]).mean().as_matrix()
-    T_cam_sonar[:3, 3] = np.median(T_cs[:, :3, 3], axis=0)
+    tm = _mast3r_timing(seq, camera_latency, sonar_latency)
+    tc_stamp, tc = tm["tc_stamp"], tm["tc"]
 
     # COLMAP camera poses, aligned to the FK camera positions at the true capture times
     col = read_colmap_images(colmap_model)
     reg = np.array(sorted(int(k) for k in col))
     C = np.array([col[f"{i:06d}"] for i in reg])
-    fk_pos = _interp_poses(tc_stamp, T_fk_cam, np.clip(tc[reg], tc_stamp[0], tc_stamp[-1]))[:, :3, 3]
+    fk_pos = _interp_poses(tc_stamp, tm["T_fk_cam"], np.clip(tc[reg], tc_stamp[0], tc_stamp[-1]))[:, :3, 3]
     scale, R, tr = umeyama(C[:, :3, 3], fk_pos)
-    T_wc = np.tile(np.eye(4), (len(reg), 1, 1))
-    T_wc[:, :3, :3] = R @ C[:, :3, :3]
-    T_wc[:, :3, 3] = scale * (R @ C[:, :3, 3].T).T + tr
+    T_wc = _apply_similarity(scale, R, tr, C)
     residual = np.linalg.norm(T_wc[:, :3, 3] - fk_pos, axis=1)
 
-    # pairing in true time, sonar pose from the camera trajectory at the sonar's true time
-    k = np.clip(np.searchsorted(ts, tc[reg]), 1, len(ts) - 1)
-    son = np.where(np.abs(ts[k] - tc[reg]) < np.abs(ts[k - 1] - tc[reg]), k, k - 1)
-    b = np.searchsorted(tc[reg], ts[son])                                              # bracketing camera frames
-    ok = (b > 0) & (b < len(reg))
-    ok[ok] &= (tc[reg][b[ok]] - tc[reg][b[ok] - 1]) <= max_gap
-    T_ws = _interp_poses(tc[reg], T_wc, ts[son][ok]) @ T_cam_sonar
-    K, dist, size = sonar_mast3r.load_calibration(calibration)
-
-    def frames():
-        for n, (ci, si) in enumerate(zip(reg[ok], son[ok])):
-            yield {
-                "image": cv2.cvtColor(cv2.imread(str(seq / f"cam_frames/frame_{ci:06d}.png")), cv2.COLOR_BGR2RGB),
-                "sonar": sonar_mast3r.fan_to_polar(cv2.imread(str(seq / f"sonar_frames/frame_{si:06d}.png")))[:, ::-1],
-                "T_world_camera": T_wc[ok][n],
-                "T_world_sonar": T_ws[n],
-                "time": tc_stamp[ci],
-                "source_index": int(ci),
-            }
-
     name = name or f"{seq.name.removesuffix('_bag')}_colmap"
-    meta = {**MAST3R_META, "sequence": name, "poses": {
+    meta = {"poses": {
         "camera": "COLMAP (fixed intrinsics), similarity-aligned to FK camera positions at true capture time",
         "sonar": "COLMAP camera trajectory at the sonar's true time x FK camera->sonar",
         "colmap_model": str(colmap_model), "camera_latency_s": camera_latency, "sonar_latency_s": sonar_latency,
         "alignment_scale": float(scale), "alignment_R": R.tolist(), "alignment_t": tr.tolist(),
-        "alignment_residual_m": {"median": float(np.median(residual)), "max": float(residual.max())},
-        "T_camera_sonar": T_cam_sonar.tolist(),
-        "frames": f"{ok.sum()} of {len(tc)} camera frames (COLMAP registered {len(reg)}; "
-                  f"{(~ok).sum()} dropped: sonar time in a gap of unregistered frames)"}}
-    return write_scene(Path(out_root) / "sonar_mast3r" / name, frames(), K=K, dist=dist, fisheye=False,
-                       image_size=size, sonar=_mast3r_sonar(), meta=meta, **kwargs)
+        "alignment_residual_m": {"median": float(np.median(residual)), "max": float(residual.max())}}}
+    return _write_mast3r_timed(seq, calibration, out_root, name, meta, tm, reg, T_wc, max_gap,
+                               posed="COLMAP registered", **kwargs)
+
+
+def _apply_similarity(scale: float, R: np.ndarray, t: np.ndarray, T: np.ndarray) -> np.ndarray:
+    """Poses T (N, 4, 4) mapped by x -> scale R x + t (rotations by R, positions by the full similarity)."""
+    out = np.tile(np.eye(4), (len(T), 1, 1))
+    out[:, :3, :3] = R @ T[:, :3, :3]
+    out[:, :3, 3] = scale * (R @ T[:, :3, 3].T).T + t
+    return out
+
+
+def export_sonar_mast3r_transfer(seq: Path, calibration: Path, reference_scene: Path, reference_seq: Path,
+                                 out_root: Path, name: str | None = None, max_joint_dist_deg: float = 1.0,
+                                 max_gap: float = 0.25, **kwargs) -> dict:
+    """Export a repeat of a reference run's arm trajectory (same motion, other turbidity) with the reference's COLMAP
+    poses transferred through the arm's joint angles.
+
+    Why: COLMAP fails as turbidity rises (registered into dataset1's model: 534/565 frames at level 2, 283/562 at
+    level 4), and per-level COLMAP would make pose quality depend on turbidity. FK is equally wrong in every run
+    (2.0 deg median vs COLMAP), but the error is systematic: it depends on the arm configuration, so the reference's
+    FK -> COLMAP correction carries over to the same configuration in another run.
+
+    reference_scene: an export_sonar_mast3r_colmap scene, made from the bag export reference_seq; its COLMAP model,
+    alignment and latencies are reused (the same latencies are assumed for this run). With
+    E_ref = FK_ref^-1 COLMAP_ref per registered reference frame (camera axes, both at the true capture time):
+      camera   FK pose at the true capture time times E interpolated at the same arm configuration: the frame's
+               ARM_JOINTS angles are projected onto the nearest segment between two consecutive registered
+               reference frames (joint space, radians), E interpolated along it (translation linear, rotation slerp).
+      dropped  frames farther than max_joint_dist_deg (norm over the 5 joints) from the reference path: where the
+               reference has no COLMAP pose (dataset1 frames 469-477, 523-535, fast motion) there is no correction
+               to transfer. dataset3: 22 of 565 frames beyond 1 deg (all in those stretches); median 0.13 deg.
+      sonar    as export_sonar_mast3r_colmap.
+    Validated against COLMAP registration into the dataset1 model (2026-11-25, datasets 3, 5, 7 = levels 2-4):
+    0.2 deg / 0.17 cm median, independent of turbidity; FK alone 2.0 deg / 0.44 cm.
+    Needs joints.npz in seq and reference_seq (sonar_mast3r.export_bag / export_joints).
+    """
+    seq, ref_seq = Path(seq), Path(reference_seq)
+    tm, T_wc, d, lat = mast3r_transfer_poses(seq, reference_scene, ref_seq)
+    keep = d <= max_joint_dist_deg
+    ref = json.loads((Path(reference_scene) / "transforms.json").read_text())["poses"]
+
+    name = name or f"{seq.name.removesuffix('_bag')}_transfer"
+    meta = {"poses": {
+        "camera": "FK at true capture time x reference FK->COLMAP correction at the same arm configuration",
+        "sonar": "camera trajectory at the sonar's true time x FK camera->sonar",
+        "reference_scene": str(reference_scene), "reference_seq": str(ref_seq), "colmap_model": ref["colmap_model"],
+        "camera_latency_s": lat["camera_latency"], "sonar_latency_s": lat["sonar_latency"],
+        "joint_distance_to_reference_deg": {"median": float(np.median(d)), "p90": float(np.percentile(d, 90)),
+                                            "max": float(d.max())},
+        "max_joint_dist_deg": max_joint_dist_deg, "beyond_max_joint_dist": int((~keep).sum())}}
+    return _write_mast3r_timed(seq, calibration, out_root, name, meta, tm, np.flatnonzero(keep), T_wc[keep],
+                               max_gap, posed="posed", **kwargs)
+
+
+def mast3r_transfer_poses(seq: Path, reference_scene: Path, reference_seq: Path):
+    """The transferred camera poses of export_sonar_mast3r_transfer for EVERY camera frame of seq (no frames dropped):
+    (timing dict, T_wc (N, 4, 4) arm base frame OpenCV axes, joint distance to the reference path [deg] (N,),
+    latencies dict)."""
+    ref = json.loads((Path(reference_scene) / "transforms.json").read_text())["poses"]
+    lat = {"camera_latency": ref["camera_latency_s"], "sonar_latency": ref["sonar_latency_s"]}
+
+    # reference: COLMAP poses in the arm base frame, FK poses and joints at the same true times -> corrections E
+    tr_ = _mast3r_timing(reference_seq, **lat)
+    col = read_colmap_images(ref["colmap_model"])
+    reg = np.array(sorted(int(k) for k in col))
+    C = _apply_similarity(ref["alignment_scale"], np.array(ref["alignment_R"]), np.array(ref["alignment_t"]),
+                          np.array([col[f"{i:06d}"] for i in reg]))
+    E = np.linalg.inv(_fk_at_true_time(tr_)[reg]) @ C
+    J_ref = _joints_at_true_time(reference_seq, tr_)[reg]
+
+    # this run: nearest segment between consecutive registered reference frames, E interpolated along it
+    tm = _mast3r_timing(seq, **lat)
+    J = _joints_at_true_time(seq, tm)
+    seg = np.where(np.diff(reg) == 1)[0]
+    a, ab = J_ref[seg], J_ref[seg + 1] - J_ref[seg]
+    u = np.clip(np.einsum("nsk,sk->ns", J[:, None] - a[None], ab) / np.maximum((ab ** 2).sum(1), 1e-12), 0, 1)
+    dist = np.linalg.norm(J[:, None] - (a[None] + u[..., None] * ab[None]), axis=2)
+    best = dist.argmin(1)
+    s0, w = seg[best], u[np.arange(len(J)), best]
+    E_int = np.stack([_interp_poses(np.array([0.0, 1.0]), E[i:i + 2], np.array([wi]))[0] for i, wi in zip(s0, w)])
+    return tm, _fk_at_true_time(tm) @ E_int, np.degrees(dist.min(1)), lat
+
+
+def _fk_at_true_time(tm: dict) -> np.ndarray:
+    """FK camera poses (N, 4, 4) interpolated at each camera frame's true capture time (clamped to the recording)."""
+    tc_stamp = tm["tc_stamp"]
+    return _interp_poses(tc_stamp, tm["T_fk_cam"], np.clip(tm["tc"], tc_stamp[0], tc_stamp[-1]))
+
+
+def _joints_at_true_time(seq: Path, tm: dict) -> np.ndarray:
+    """ARM_JOINTS angles (N, 5) [rad] at each camera frame's true capture time."""
+    return sonar_mast3r.arm_joints(seq, tm["t0_ns"] + np.round(tm["tc"] * 1e9).astype(np.int64))
 
 
 # ---------------------------------------------------------------------------
@@ -500,6 +608,65 @@ def run_colmap(scene: Path, out: Path, colmap: str = "colmap", gpu: bool = False
     for m in models:
         run("model_converter", "--input_path", str(m), "--output_path", str(m), "--output_type", "TXT")
     return max(models, key=lambda m: len(read_colmap_images(m)))
+
+
+def register_colmap(scene: Path, seq: Path, reference_sfm: Path, reference_seq: Path, out: Path,
+                    colmap: str = "colmap", k: int = 30, gpu: bool = True) -> Path:
+    """Register a scene's images into an existing COLMAP reconstruction without changing it (validation of pose
+    transfer): the reference database is copied, the new images (named new_000000.jpg ...) get SIFT features on the
+    reference's camera 1 (fixed intrinsics), each is matched with its `k` nearest reference images by FK camera pose
+    (position + 0.3 m per radian of viewing-direction difference, < 30 deg apart; FK only chooses pairs) and its
+    two successors, then `image_registrator` (no bundle adjustment: reference poses stay bit-identical).
+    reference_sfm is a run_colmap output (database.db, images/, sparse/0); seq / reference_seq the bag exports
+    whose FK poses choose the pairs. Use the COLMAP that built the reference database (dataset1: 3.11.1, GPU SIFT;
+    3.9.1 cannot open it). Writes <out>/sparse as text and returns it. An existing `out` is replaced."""
+    import subprocess
+    from scipy.spatial.transform import Rotation
+
+    out, reference_sfm = Path(out), Path(reference_sfm)
+    shutil.rmtree(out, ignore_errors=True)
+    (out / "images").mkdir(parents=True)
+    (out / "sparse").mkdir()
+    shutil.copy(reference_sfm / "database.db", out / "database.db")
+    for f in sorted((reference_sfm / "images").glob("*.jpg")):
+        (out / "images" / f.name).symlink_to(f.resolve())
+    new = sorted((Path(scene) / "images").glob("*.jpg"))
+    for f in new:
+        (out / "images" / f"new_{f.name}").symlink_to(f.resolve())
+    (out / "new_images.txt").write_text("".join(f"new_{f.name}\n" for f in new))
+
+    def fk(s):                                               # camera position, viewing direction (+z), per frame
+        p = np.load(Path(s) / "poses.npz")
+        return p["cam_pos"], Rotation.from_quat(p["cam_quat"]).as_matrix()[:, :, 2]
+    meta = json.loads((Path(scene) / "transforms.json").read_text())
+    src = np.array([f["source_index"] for f in meta["frames"]])
+    (pn, dn), (pr, dr) = fk(seq), fk(reference_seq)
+    pn, dn = pn[src], dn[src]
+    ang = np.arccos(np.clip(dn @ dr.T, -1, 1))
+    cost = np.linalg.norm(pn[:, None] - pr[None], axis=2) + 0.3 * ang
+    cost[ang > np.radians(30)] = np.inf
+    ref_names = {int(f.stem): f.name for f in (reference_sfm / "images").glob("*.jpg")}
+    pairs = []
+    for i, f in enumerate(new):
+        pairs += [f"new_{f.name} {ref_names[j]}" for j in np.argsort(cost[i])[:k] if np.isfinite(cost[i, j])]
+        pairs += [f"new_{f.name} new_{g.name}" for g in new[i + 1:i + 3]]
+    (out / "pairs.txt").write_text("\n".join(pairs) + "\n")
+
+    def run(log, *a):
+        with open(out / log, "w") as fh:
+            subprocess.run([colmap, *a], check=True, stdout=fh, stderr=subprocess.STDOUT)
+    db, img = str(out / "database.db"), str(out / "images")
+    run("1_features.log", "feature_extractor", "--database_path", db, "--image_path", img,
+        "--image_list_path", str(out / "new_images.txt"), "--ImageReader.existing_camera_id", "1",
+        "--SiftExtraction.use_gpu", str(int(gpu)))
+    run("2_matching.log", "matches_importer", "--database_path", db, "--match_list_path", str(out / "pairs.txt"),
+        "--match_type", "pairs", "--SiftMatching.use_gpu", str(int(gpu)))
+    run("3_register.log", "image_registrator", "--database_path", db, "--input_path", str(reference_sfm / "sparse/0"),
+        "--output_path", str(out / "sparse"), "--Mapper.ba_refine_focal_length", "0",
+        "--Mapper.ba_refine_principal_point", "0", "--Mapper.ba_refine_extra_params", "0")
+    run("4_convert.log", "model_converter", "--input_path", str(out / "sparse"), "--output_path", str(out / "sparse"),
+        "--output_type", "TXT")
+    return out / "sparse"
 
 
 def read_colmap_images(model_dir: Path) -> dict[str, np.ndarray]:

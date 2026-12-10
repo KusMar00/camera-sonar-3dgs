@@ -268,17 +268,20 @@ def load_polar(idx: np.ndarray, ranges: np.ndarray) -> np.ndarray:
     return np.stack(out)
 
 
-def colmap_points(T_sim) -> np.ndarray:
-    """COLMAP sparse points in the local ENU frame: reprojection error < 1.5 px and seen in >= 3 images."""
+def colmap_points(T_sim, rgb: bool = False):
+    """COLMAP sparse points in the local ENU frame: reprojection error < 1.5 px and seen in >= 3 images (and their
+    colours, uint8, if rgb)."""
     s, R, tr = T_sim
-    xyz = []
+    xyz, col = [], []
     for line in open(SFM / "sparse/0/points3D.txt"):
         if line[0] == "#":
             continue
         v = line.split(maxsplit=8)
         if float(v[7]) < 1.5 and len(v[8].split()) >= 6:
             xyz.append([float(v[1]), float(v[2]), float(v[3])])
-    return s * np.array(xyz) @ R.T + tr
+            col.append([int(v[4]), int(v[5]), int(v[6])])
+    xyz = s * np.array(xyz) @ R.T + tr
+    return (xyz, np.array(col, np.uint8)) if rgb else xyz
 
 
 def predicted_hits(pts_s: np.ndarray, bearings: np.ndarray, ranges: np.ndarray, vfov_deg: float = SONAR_VFOV,
@@ -376,9 +379,9 @@ def overlay(T_wc, pts, sel, polar, ranges, bearings, best, n=4):
 
 def export_scene(tilt_down_deg: float = SONAR_TILT_DOWN):
     """Common-format scene (export.write_scene) in SCENE: the 1408 px SfM images, aligned COLMAP camera poses, the
-    nearest ping per frame, sonar pose = camera pose x T_cam_sonar(tilt)."""
+    nearest ping per frame, sonar pose = camera pose x T_cam_sonar(tilt); start points = COLMAP points."""
     import cv2
-    from export import write_scene
+    from export import write_ply, write_scene
     names, t, T_wc, (s, R, tr), res, *_ = aligned_cameras()
     meta_in = json.loads((OUT / "frames.json").read_text())
     idx, dt = nearest_pings(t)
@@ -403,8 +406,14 @@ def export_scene(tilt_down_deg: float = SONAR_TILT_DOWN):
     sonar = {"model": "Oculus M1200d", "ranges": ranges, "bearings": bearings,
              "horizontal_fov": np.radians(SONAR_HFOV), "vertical_fov": np.radians(SONAR_VFOV)}
     size = meta_in["w"], meta_in["h"]
-    write_scene(SCENE, frames(), K=scaled_K(), dist=np.zeros(5), fisheye=False, image_size=size, sonar=sonar,
-                meta=meta)
+    tf = write_scene(SCENE, frames(), K=scaled_K(), dist=np.zeros(5), fisheye=False, image_size=size, sonar=sonar,
+                     meta=meta)
+    # start points: the filtered COLMAP points (user decision 2026-12-07: standard 3DGS init, all four methods), not
+    # the sonar returns write_scene puts in points3d.ply (kept for reference)
+    xyz, rgb = colmap_points((s, R, tr), rgb=True)
+    write_ply(SCENE / "points3d_colmap.ply", xyz, rgb)
+    tf["ply_file_path"] = "points3d_colmap.ply"
+    (SCENE / "transforms.json").write_text(json.dumps(tf, indent=1))
     print(f"{len(names)} frames -> {SCENE} (tilt {tilt_down_deg} deg, ping offset max {np.abs(dt).max() * 1000:.1f} ms)")
 
 
