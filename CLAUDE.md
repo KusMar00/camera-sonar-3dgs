@@ -52,7 +52,9 @@ don't pick silently.
 - `uxo_gt.py`: places the UXO target mesh in the scene frame (ground truth for geometry) and fits the sonar
   boresight correction (-3.44 cm, scenes `*_sonarcal`). `uxo_turbidity.py`: synthetic turbidity levels T1/T3/T5.
 - `chepstow.py`: Chepstow quarry ROV dataset (frames, COLMAP, INS check, sonar poses, export, tilt fit).
-- `drafts/`: thesis writing state, decisions, LaTeX drafts and fact sheets. Start with `drafts/README.md`.
+- `drafts/`: thesis writing state, decisions, LaTeX drafts and fact sheets. Start with `drafts/README.md`. All thesis
+  writing (what goes in which chapter) follows the ITU structure guideline and the writing rules in `drafts/thesis_guideline.md` (plain, short, in the
+  user's own register; every .tex edit is reported old -> new so the user can copy it to Overleaf).
 
 Main experiment, results and diagnoses: method repo `docs/uxo_turbidity_results.md`; Z-Splat gradient bugs:
 `docs/zsplat_sonar_gradients.md`; Chepstow baseline: `docs/chepstow_baseline.md`; method repo has its own CLAUDE.md.

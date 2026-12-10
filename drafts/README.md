@@ -16,25 +16,29 @@ claim must be one the user can explain and defend.
 ## Chapter structure (agreed with supervisor 2026-12-09) and programme guideline
 
 1 Introduction, 2 Related Work (incl. 2.4 survey of datasets), 3 Methods, 4 Data, 5 Experiments,
-6 Results & Discussion, 7 Conclusion.
+6 Results, 7 Discussion, 8 Conclusion (user decision 2026-12-10: Results and Discussion split, per the guideline;
+supervisor had agreed a combined chapter on 12-09, so tell them). Hypotheses H1-H3 are answered in Discussion.
 
-ITU guideline (pasted by the user): Methods = mathematical methods and our adaptations, NO implementation details;
-Experiments = what was done, measures, reproducibility, with "Data" (may be its own chapter) and "Implementation
-details" (parameter settings); Results objective, interpretation in Discussion.
-Rule used: equations / adaptations / why -> Methods; numbers, weights, schedules, repos, commits -> Experiments
-(Implementation details); preprocessing, poses, GT, synthetic turbidity -> Data chapter.
+ITU guideline: full text and placement rules in `thesis_guideline.md`, binding for every draft and review (user,
+2026-12-10). Short form: equations / adaptations / why -> Methods; data, preprocessing, poses, GT, synthetic turbidity
+-> Data; design, metrics, reproducibility, parameter values, repos -> Experiments; outcomes without interpretation ->
+Results; meaning, RQ answers, hypotheses, comparison with related work -> Discussion.
+
+Structure gaps against the guideline (audit 2026-12-10, open for the user):
+- Related Work does not end by naming the gap (the gap is only in 1.1). Needs a closing paragraph.
+- 3.6 "Corrections to the Z-Splat Sonar Gradients" contains outcome numbers (finite-difference errors 100 % -> 4 %,
+  56 % -> 1 %): these are results of the validation in 5.4.2 -> move to Results; keep the three bugs and Eq. 3.22.
+- 5.4-5.6 must describe only what was run; their outcomes go to Results.
+- End of 5.3 has stray paragraphs ("3DGS is rooted in...", "In this section we will describe...") that repeat 5.2.3.
+- data_uxo.tex: the gantry-vs-COLMAP PSNR (32.6 vs 39.7 dB) is an outcome used to justify a data choice; keep as a
+  one-line justification, or move to Results / Appendix.
 
 ## Drafts in this folder
 
-| File | Covers | Status |
-|---|---|---|
-| `combined_method.tex` | 3.6 The Combined Method; 5.x Implementation Details | drafted 2026-12-09, has \todo items |
-| `experiments_overview_protocol.tex` | 5.1 Overview (experiment -> RQ table, hypotheses H1-H3); 5.2 Evaluation protocol | drafted 2026-12-09, has \todo items |
-| `factsheet_datasets_poses.md` | facts for chapter 4 (UXO recording, sensors, poses, sync, split) | fact sheet, not prose |
-
-Writing mode: the user first chose "Claude gives fact sheets, user writes prose"; on 2026-12-09 the user asked for
-LaTeX drafts of 3.6, Implementation details, 5.1 and 5.2. Mark uncertain items with \todo{} (the thesis uses todonotes).
-Facts in the drafts were checked against the method repo code on 2026-12-09.
+Since 2026-12-10 the thesis sources are here, one file per chapter (abstract, introduction, related-work, methods,
+data, experiments, results, discussion, conclusion .tex). Overleaf is the master: Claude edits these files and lists
+every change; the user copies it to Overleaf. No .bib here yet, so citation keys cannot be checked.
+`factsheet_datasets_poses.md` = facts for chapter 4. Writing rules: `thesis_guideline.md`.
 
 ## Corrections the user's Overleaf draft needs (found 2026-12-09)
 
@@ -53,6 +57,9 @@ Facts in the drafts were checked against the method repo code on 2026-12-09.
 - Intro "exceeding 120 FPS" and "Check this claim" todos still open (verify against Kerbl et al. / own research project).
 
 ## Open decisions (the user's)
+
+- Rephrase the RQs (user wants to, 2026-12-09). Known issues: RQ1 says "to Jerlov 9C" but T3/T5 go beyond 9C;
+  RQ3's "how the scene looks from new viewpoints" is what the restoration metric (target-only) would measure.
 
 - Data chapter: drop the "Exploratory data analysis" heading and put EDA findings where they justify a choice
   (recommended), or keep it.

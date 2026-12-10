@@ -1,0 +1,32 @@
+% introduction.tex
+
+\listoftodos
+
+\chapter{Introduction}
+
+3D reconstruction is the task of recovering a 3D model of a scene from a set of 2D images. 3D Gaussian Splatting (3DGS) \cite{kerbl20233dgaussiansplattingrealtime} is a state-of-the-art method for this task, and it also supports novel view synthesis: rendering photorealistic images of the reconstructed scene from viewpoints that were not in the input. Compared to earlier approaches such as Neural Radiance Fields (NeRFs) \cite{nerfs-DBLP:journals/corr/abs-2003-08934}, 3DGS produces higher-quality renders at much higher frame rates, exceeding 120 FPS \cite{kerbl20233dgaussiansplattingrealtime}.\todo{Verify FPS figure against Kerbl et al.}
+
+In recent years, 3DGS has been adapted to many domains, including underwater computer vision, where it is used for navigation and SLAM on remotely operated and autonomous underwater vehicles (ROVs and AUVs), as well as for inspecting infrastructure and marine life. However, standard 3DGS assumes that images are captured in air, with no participating medium between the camera and the scene. Underwater, light is absorbed and scattered by the water, which breaks the photometric consistency that 3DGS relies on and degrades both the rendered views and the reconstructed geometry. Existing work on adapting 3DGS to underwater scenes follows two main directions:
+
+\begin{enumerate}
+    \item \textbf{Physics-based water models.} These methods model the underwater image formation process explicitly, accounting for light attenuation and backscatter in the rendering and the loss function, so that the true colours of the scene can be recovered.
+    \item \textbf{Camera-sonar fusion.} These methods incorporate sonar data into the 3DGS pipeline. Sonar is not degraded by water conditions in the way optical images are, so it provides information about where objects are located in the scene. Sonar alone cannot produce a photorealistic model, since it captures no colour, but it provides a reliable source of geometric information.
+\end{enumerate}
+
+Several recent works build on the first direction and incorporate physics-based water models into 3DGS \cite{alam2026underwater3dgs, yang2025seasplat, kweon2026swimm3r, li2025watersplattingfastunderwater3d}. However, these methods are mostly evaluated on datasets with good visibility, such as the SeaThru-NeRF dataset \cite{levy2023seathrunerfneuralradiancefields}, which contains four coral reef scenes, or on data captured in tank environments. Several of these works list evaluation under high turbidity as future work.\todo{Check this claim} In a preceding research project \cite{johansen2026gaussian}, we evaluated SeaSplat \cite{yang2025seasplat} on the SOTRUE dataset \cite{sotrue}, which follows a fixed trajectory through a test tank containing various objects under increasing levels of turbidity. SeaSplat failed to recover meaningful geometry in turbid water and instead learned to reproduce the blur present in the input images.
+
+Because sonar is unaffected by turbidity, several works incorporate it into 3DGS to improve underwater reconstruction \cite{qu2024z, ling2025aquasplat}. These methods render both RGB and sonar images and optimise the Gaussians against ground-truth images of both modalities, using a combined photometric loss. Sonar also provides a direct measurement of range. Without it, reconstruction from cameras alone lacks information along the depth axis, a limitation known as the missing cone problem \cite{qu2024z}. As with the physics-based methods, however, camera-sonar fusion methods have not yet been evaluated in turbid environments.
+
+\section{Research Questions}
+\label{sec:rq}
+
+This reveals a research gap: it is not known how either approach degrades as turbidity increases, and no existing method combines the two. The overarching aim of this thesis is therefore to investigate whether combining a physics-based underwater image formation model with forward-looking sonar (FLS) supervision improves 3DGS reconstruction in turbid water, and how the contribution of each component changes as visibility decreases. To this end, we address the following research questions:
+
+
+
+\begin{itemize}
+    \item RQ1: \textit{How does turbidity affect existing methods?} How does the geometric accuracy of camera-only 3DGS, 3DGS with a water model (SeaSplat) and camera-sonar 3DGS (Z-Splat) change as turbidity increases from clear water to Jerlov 9C, measured against ground-truth geometry?
+    \item RQ2: \textit{Does the combination help?} Does a 3DGS model that combines the water model with sonar supervision give lower geometric error than either part alone, under turbid conditions?
+    \item RQ3: \textit{Where does each part help?}
+    How much do the water model and the sonar each contribute to geometric accuracy and to how the scene looks from new viewpoints, as turbidity increases?
+\end{itemize}

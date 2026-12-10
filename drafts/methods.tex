@@ -1,0 +1,431 @@
+\chapter{Methods}
+\label{ch:background}
+
+\section{3D Gaussian Splatting}
+\label{sec:3dgs}
+
+3D Gaussian Splatting (3DGS) \cite{kerbl20233dgaussiansplattingrealtime} represents a scene as a large set of anisotropic 3D Gaussians, each with a position, shape, opacity and view-dependent color. Given a set of training images with known camera poses, the parameters of the Gaussians are optimized so that rendering the scene from each training viewpoint reproduces the corresponding image. Unlike NeRFs \cite{nerfs-DBLP:journals/corr/abs-2003-08934}, which query a neural network at many sample points along each camera ray, 3DGS uses an explicit representation, that can be rasterized directly. This is what enables its fast training and real-time rendering.
+
+\subsection{Scene Representation}
+
+Each Gaussian $i$ is defined in world space by its mean $\boldsymbol{\mu}_i \in \mathbb{R}^3$ and a covariance matrix $\boldsymbol{\Sigma}_i \in \mathbb{R}^{3\times3}$:
+\begin{equation}
+    G_i(\mathbf{x}) = \exp\!\left( -\frac{1}{2} (\mathbf{x} - \boldsymbol{\mu}_i)^\top \boldsymbol{\Sigma}_i^{-1} (\mathbf{x} - \boldsymbol{\mu}_i) \right).
+    \label{eq:gaussian}
+\end{equation}
+The mean determines where the Gaussian is located, and the covariance determines its size, shape and orientation, describing an ellipsoid in 3D. In Equation~\ref{eq:gaussian}, $\mathbf{x}$ is a position in world space, and $G_i(\mathbf{x})$ describes how much of Gaussian $i$ is present at $\mathbf{x}$, with $G_i(\boldsymbol{\mu}_i) = 1$. It is the generalisation to 3D of the familiar 1D bell curve.
+
+A covariance matrix must be symmetric and positive semi-definite to describe a valid ellipsoid:
+\begin{itemize}
+    \item \textbf{Symmetry:} The off-diagonal entries describe how the spread in one direction is linked to the spread in another. Since $\operatorname{cov}(x, y)$ must equal $\operatorname{cov}(y, x)$, and similarly for the other pairs, a matrix that is not symmetric cannot represent an ellipsoid.
+    \item \textbf{Positive semi-definiteness:} The spread along any of the ellipsoid's own axes cannot be negative. Intuitively, it makes sense that we must have a non-negative spread in every direction to describe an ellipsoid. The spread is allowed to be zero: with one zero axis the ellipsoid becomes a flat disc, with two a line, and with three a single point.
+\end{itemize}
+Optimising $\boldsymbol{\Sigma}_i$ directly with gradient descent does not ensure these properties, so 3DGS factorises it into a rotation and a scaling:
+\begin{equation}
+    \boldsymbol{\Sigma}_i = \mathbf{R}_i \mathbf{S}_i \mathbf{S}_i^\top \mathbf{R}_i^\top,
+    \label{eq:covariance}
+\end{equation}
+where $\mathbf{S}_i = \operatorname{diag}(\mathbf{s}_i)$ is a diagonal scaling matrix built from a scaling vector $\mathbf{s}_i \in \mathbb{R}^3$, and $\mathbf{R}_i$ is a rotation matrix obtained from a unit quaternion $\mathbf{q}_i \in \mathbb{R}^4$. The scale and quaternion are optimised independently, and any combination of them yields a covariance matrix describing a valid ellipsoid.
+
+In addition to the geometric parameters, each Gaussian has an opacity $o_i \in [0, 1]$ and a colour represented by spherical harmonics (SH) coefficients $\mathbf{c}_i$. Spherical harmonics allow the colour to vary with viewing direction, which lets the model represent view-dependent effects such as specular highlights. An SH representation of degree $\ell$ (0--3) uses $(\ell + 1)^2$ coefficients per colour channel, i.e.\ 1, 4, 9 or 16. 3DGS uses degree 3, giving $3 \times 16 = 48$ colour parameters.
+
+The full set of learnable parameters per Gaussian is thus $\{\boldsymbol{\mu}_i, \mathbf{s}_i, \mathbf{q}_i, o_i, \mathbf{c}_i\}$, which amounts to $3 + 3 + 4 + 1 + 48 = 59$ parameters.
+
+\subsection{Projection to 2D}
+
+To render an image from the set of Gaussians, each Gaussian is first projected
+onto the image plane of the camera. Let $\mathbf{W}$ denote the viewing
+transformation (world to camera), obtained as the inverse of the camera pose.
+The mean of Gaussian $i$ is first transformed into camera coordinates,
+$\mathbf{t}_i = \mathbf{W}\boldsymbol{\mu}_i = (t_x, t_y, t_z)^\top$, and then
+projected onto the image plane with the pinhole camera model:
+\begin{equation}
+    \boldsymbol{\mu}'_i = \begin{bmatrix} f_x\, t_x / t_z + c_x \\ f_y\, t_y / t_z + c_y \end{bmatrix},
+    \label{eq:pinhole}
+\end{equation}
+where $f_x, f_y$ are the focal lengths and $(c_x, c_y)$ is the principal point.
+
+The covariance cannot be projected in the same way. Because of the division by
+depth, the perspective projection is non-linear, and a 3D Gaussian does not map
+exactly to a 2D Gaussian. Instead, the projection is approximated by a linear
+map around the Gaussian's centre, given by its Jacobian $\mathbf{J}_i$, i.e.\
+the matrix of partial derivatives of the projection evaluated at $\mathbf{t}_i$.
+Since only the first two rows of $\mathbf{J}_i$ affect the result below, they
+are given by
+\begin{equation}
+    \mathbf{J}_i^{(1:2)} = \begin{bmatrix}
+        f_x / t_z & 0 & -f_x t_x / t_z^2 \\
+        0 & f_y / t_z & -f_y t_y / t_z^2
+    \end{bmatrix}.
+\end{equation}
+As $\mathbf{J}_i$ depends on the position of the Gaussian relative to the
+camera, it is computed separately for every Gaussian in every view.
+
+Under a linear map $\mathbf{A}$, a covariance matrix $\boldsymbol{\Sigma}$
+transforms as $\mathbf{A}\boldsymbol{\Sigma}\mathbf{A}^\top$. Applying first the
+viewing transformation and then the Jacobian gives, following
+\cite{kerbl20233dgaussiansplattingrealtime},
+\begin{equation}
+    \boldsymbol{\Sigma}'_i = \mathbf{J}_i\mathbf{W}\boldsymbol{\Sigma}_i
+        \mathbf{W}^\top\mathbf{J}_i^\top.
+    \label{eq:projection}
+\end{equation}
+Taking the upper-left $2\times2$ block of $\boldsymbol{\Sigma}'_i$ gives the
+covariance of a 2D Gaussian on the image plane, centred at the projected mean
+$\boldsymbol{\mu}'_i$. Each Gaussian therefore appears in the image as a 2D
+elliptical ``splat''.
+
+\subsection{Rendering by Alpha-Blending}
+
+The colour $C$ of a pixel $\mathbf{p}$, is given by blending the $N$ Gaussians that overlap it, sorted from front to back by depth.
+
+\begin{equation}
+    C(\mathbf{p})=\sum^N_{i=1}\mathbf{c}_i \, \alpha_i \, T_i,
+    \qquad
+    T_i = \prod_{j=1}^{i-1}(1-\alpha_j)
+    \label{eq:camera-rendering}
+\end{equation}
+
+Here $\mathbf{c}_i$ is the colour of Gaussian $i$ evaluated from its spherical harmonics in the current viewing direction, and $\alpha_i$ is its effective opacity at the pixel, given by its opacity $o_i$ multiplied by the value of its projected 2D Gaussian at $\mathbf{p}$. The transmittance $T_i$ is the fraction of light that passes through all Gaussians in front of Gaussian $i$. Gaussians close to the camera, therefore, contribute most to the final colour of the pixel, while Gaussians behind opaque ones contribute little.
+
+To make rendering fast, 3DGS uses a tile-based rasteriser. The image is divided into $16 \times 16$ pixel tiles, each Gaussian is assigned to the tiles it overlaps, and the Gaussians are sorted by depth once per image using a GPU radix sort rather than once per pixel. Each tile is then rendered in parallel. The rasteriser is fully differentiable, so gradients of the loss can be propagated back to every Gaussian parameter.
+
+\subsection{Optimisation}
+
+The Gaussians are initialized from the sparse point cloud produced by Structure-from-Motion (SfM), typically COLMAP, which also estimates the camera poses. The parameters are then optimized with stochastic gradient descent by rendering a training view, comparing it to the ground-truth image, and backpropagating the error. The loss combines an $\mathcal{L}_1$ term with a structural similarity term:
+
+\begin{equation}
+    \mathcal{L} = (1 - \lambda) \, \mathcal{L}_1 + \lambda \, \mathcal{L}_{\text{D-SSIM}},
+    \label{eq:loss}
+\end{equation}
+
+where $\mathcal{L}_{\text{D-SSIM}} = 1 - \text{SSIM}$ and $\lambda = 0.2$ in the original work.
+
+\subsection{Adaptive Density Control}
+
+The initial point cloud is sparse and usually does not contain the right amount of Gaussians in the right places. 3DGS therefore adapts the number of gaussians during optimisation through a process called adaptive density control, performed at regular intervals (every 100 iterations in the original work). Gaussians with a large average view-space positional gradient, above a threshold $\tau_{\text{pos}}$, are considered to lie in poorly reconstructed regions and are densified in one of two ways
+
+\begin{itemize}
+    \item \textbf{Cloning:} small Gaussians in under-reconstructed regions, where geometry is missing, are duplicated and the copy is moved in the direction of the positional gradient.
+    \item \textbf{Splitting:} large Gaussians in over-reconstructed regions, where a single Gaussian covers too much detail, are replaced by two smaller Gaussians whose scales are divided by a factor $\phi = 1.6$ and whose positions are sampled from the original Gaussian.
+\end{itemize}
+
+Gaussians with an opacity below a threshold $\epsilon_\alpha$ are pruned, as are Gaussians that become very large. In addition, the opacities of all Gaussians are periodically reset to a value close to zero, which lets the optimisation remove Gaussians that are not needed (for example, ``floaters'' close to the camera).
+
+Adaptive density control relies on the photometric loss to decide where geometry is missing. This becomes relevant in degraded conditions: when the input images are blurry or dominated by backscatter, the gradients no longer point reliably towards the true scene geometry.
+
+
+\section{The Revised Underwater Image Formation Model}
+
+Images captured underwater differ from images captured in air because the water, and particles suspended in it, interact with light along the path between the scene and the camera. Two effects dominate: \emph{attenuation} of the light reflected from the scene, and \emph{backscatter} of ambient light towards the camera.
+
+\paragraph*{Attenuation.}
+As light travels from an object towards the camera, part of it is absorbed by the water and part of it is scattered out of the beam. The fraction that remains decays exponentially with the distance travelled. Attenuation depends on wavelength: in clear oceanic water, red light is attenuated much faster than green and blue light, which gives underwater images their characteristic blue-green cast. Because the effect grows with distance, distant objects lose both colour and contrast. In coastal and turbid waters, dissolved organic matter and suspended particles also absorb strongly at short wavelengths, which shifts the dominant colour towards green or yellow. Jerlov\todo{cite here} classified natural waters by their attenuation spectra into oceanic types (I-III) and coastal types (1C-9C), with attenuation increasing towards 9C. This classification is used to describe the turbidity levels in the datasets used in this thesis.
+
+\paragraph*{Backscatter.}
+Is ambient light that is scattered towards the camera by particles in the water column without ever reaching the object. It adds a veil of water colour on top of the image. This veil does not depend on what the scene looks like, but it grows with the distance to the object, as more water lies along the line of sight, until it saturates at the colour of the open water. In turbid water, backscatter is the main cause of haze and loss of contrast, and it can dominate the signal entirely.
+
+Akkaynak and Treibitz \cite{uw-image} propose a revised underwater image formation model that describes the capture image $I$ as the sum of a direct signal $D$ and a backscatter signal $B$, for each colour channel $c\in\set{R, G, B}$:
+
+\begin{equation}
+    I_c = \underbrace{J_c \, e^{-\beta_c^D \, z}}_{D_c}
+    +
+    \underbrace{B_c^\infty \left( 1-e^{-\beta^B_c \, z}\right)}_{B_c},
+\end{equation}
+
+Where $J_c$ is the colour the scene would have if it were captured without water (the \emph{restored} image), $z$ is the range from the camera to the scene along the line of sight, $\beta_c^D$ is the attenuation coefficient of the direct signal, $\beta_c^B$ is the backscatter coefficient, and $B_c^\infty$ is the colour of the water at infinite range. The direct signal is the true colour dimmed by the transmission $e^{-\beta_c^D \, z}$. The backscatter signal starts at zero at the camera and approaches $B_c^\infty$ as the range increases.
+
+\section{SeaSplat}
+\label{sec:seasplat}
+
+SeaSplat \cite{yang2025seasplat} incorporates the revised image formation model into 3DGS- The Gaussians represent the scene as it would look without water, so their colours encode the restored image $J$. To render a view, SeaSplat rasterises the Gaussians twice: once with their colours, to obtain the restored image $\hat{J}$, and once with each Gaussian's depth in place of its colour, to obtain a depth map $\hat{Z}$. The medium is then applied per pixel:
+
+\begin{equation}
+    \hat{A} = e^{-\beta^D\,\hat{Z}}, \qquad
+    \hat{B} = B^\infty\left(1-e^{-\beta^B\,\hat{Z}}\right), \qquad
+    \hat{I}=\hat{J}\odot\hat{A}+\hat{B},
+    \label{eq:seasplat}
+\end{equation}
+
+And the rendered underwater image $\hat{I}$ is compared with the captured image $I$ using the standard 3DGS photometric loss. The medium parameters $\beta^D$, $\beta^B$ and $B^\infty$ each have three values, one per color channel. They are global for the scene and are optimised jointly with the Gaussians. The Gaussian colours are restricted to zero-order spherical harmonics, so they do not depend on the viewing direction.
+
+\subsection{Loss Function and Priors}
+
+Fitting Equation~\ref{eq:seasplat} to images is ill-posed. A solution with no attenuation and no backscatter, where $\hat{J}$ simply reproduces the captured image, satisfies the photometric loss perfectly. SeaSplat therefore adds several loss terms that act as priors on the medium and the restored image:
+
+\todo{write the rest of the priors}
+\begin{itemize}
+    \item \textbf{Backscatter loss} $\mathcal{L}_{bs}$, adopted from DeepSeeColor \cite{10160477}. It is computed on the backscatter-removed image $\hat{D}=I-\hat{B}$ and penalises negative values of 
+\end{itemize}
+
+\subsection{Limitations}
+
+The authors note that SeaSplat assumes a static scene and a medium that is constant across the scene, and that it does not model caustics or shadows. More important for this thesis is that both the medium parameters and the depth $\hat{Z}$ that the medium model depends on are learned only from the camera images. As described above, the information these images carry about the scene vanishes as turbidity increases. SeaSplat therefore has no independent source of geometry in exactly the conditions where the medium model matters most. This is the gap that sonar-based supervision addresses.
+
+\section{Forward-Looking Sonar}
+\label{sec:fls}
+
+A forward-looking sonar (FLS), also called an imaging sonar is an active acoustic sensor that produces a 2D of the scene in front of it. Because it relies on sound rather than light, an FLS is largely unaffected by turbidity and lighting conditions, which makes it a natural complement to optical cameras in turbid water. However, its imaging geometry differs fundamentally from that of a camera, and this has consequences for 3D reconstruction.
+
+\subsection{Imaging geometry}
+
+An FLS emits an acoustic pulse that spreads out in a fan-shaped volume in front of the sensor. Surfaces within this volume reflect part of the energy back to an array of transducers. By measuring the time of flight of the returning echoes, the sonar determines the \textit{range r} of the reflecting surface, and by beamforming across the transducer array it determines the \textit{azimuth} angle $\theta$, i.e. the horizontal bearing. The resulting image is a 2D intensity map $I(r, \theta)$ in polar coordinates, typically displayed as a fan.
+
+It is natural to describe a 3D point in the sonar's coordinate frame in spherical coordinates $(r,\theta, \varphi)$, where $\varphi$ is the \textit{elevation} angle:
+
+\begin{equation}
+    \mathbf{P} =
+        \begin{bmatrix} x \\ y \\ z \end{bmatrix} 
+        = r
+        \begin{bmatrix}
+            \cos\varphi \cos\theta \\
+            \cos\varphi \sin\theta \\
+            \sin\varphi
+        \end{bmatrix}
+    \label{eq:fls_spherical}
+\end{equation}
+
+The sonar measures only range and azimuth, so a point projects onto the sonar image as:
+
+\begin{equation}
+    \pi_{\text{sonar}}(\mathbf{P}) =
+    \begin{bmatrix} r\\\theta\end{bmatrix} =
+    \begin{bmatrix}
+        \sqrt{x^2 + y^2 + z^2} \\
+        \operatorname{atan2}(y, x)
+    \end{bmatrix}
+    \label{eq:fls_projection}
+\end{equation}
+
+The field of view is bounded in azimuth by $\theta \in [\theta_{\min}, \theta_{\max}]$, in elevation by the vertical aperture $\varphi \in [\varphi_{\min}, \varphi_{\max}]$, and in range by $r \in [r_{\min}, r_{\max}]$.
+
+\paragraph*{Elevation Ambiguity}.
+
+Equation ~\ref{eq:fls_projection} discards the elevation angle $\varphi$. All points that share the same range and azimuth, i.e., that lie on an arc of constant $(r, \theta)$ spanning the vertical aperture, map to the same pixel in the sonar image. This is known as the \textit{elevation ambiguity} \cite{aykin}, and it means that a single sonar image does not determine the 3D position of a surface.
+
+This ambiguity is complementary to that of a camera. A pinhole camera measures two bearing angles but loses the distance along each ray, whereas a sonar measures distance and one bearing angle but loses the other. In other words, the camera is ambiguous along the depth axis, which gives rise to the missing cone problem described by Qu et al. \cite{qu2024z}, while the sonar is ambiguous along the elevation axis. Combining the two sensors therefore constrains geometry in directions that neither sensor can resolve on its own. This is the main geometric motivation for camera-sonar fusion.
+
+\subsection{Characteristics of Sonar Images}
+
+Compared to optical images, sonar images have several properties that make them harder to use for reconstruction:
+
+\begin{itemize}
+    \item \textbf{Low resolution}: the azimuth resolution is limited by the number of beams, and it decreases with range because the beams spread out.
+    \item \textbf{Noise}: sonar images contain substantial speckle noise and have a low signal-to-noise ratio.
+    \item \textbf{No colour or texture}: the intensity depends on the geometry and the material of the surfaces rather than their appearance, so a sonar cannot produce a photorealistic model on its own.
+\end{itemize}
+
+These limitations are the reason why sonar is typically used as a complement to cameras rather than a replacement. The camera provides high-resolution appearance in good visibility, and the sonar provides reliable range information that does not degrade with turbidity.
+
+\section{Z-Splat}
+\label{sec:zsplat}
+
+Z-Splat \cite{qu2024z} extends 3DGS so that the same set of Gaussians can be rendered both as camera images and as sonar measurements. The aim is to fix the weak depth reconstruction of 3DGS when the camera baseline is small. Z-Splat proposes algorithms for rendering measurements for two types of sonar; echosounder and FLS, from the shared set of Gaussians.
+
+\subsection{Splatting Along the Depth Axis}
+
+Z-Splat renders sonar measurements from the same Gaussians, using the same
+projection as camera rendering (Section~\ref{sec:3dgs}). Following Qu et
+al.~\cite{qu2024z}, the axes in this section refer to the camera's coordinate
+frame: $x$ and $y$ span the image plane and $z$ is depth along the optical axis.
+Note that this differs from the sonar frame in Section~\ref{sec:fls}. The
+projected mean of Gaussian $i$ is written $(\mu_x, \mu_y, \mu_z)$.
+
+Camera rendering keeps only the upper-left $2 \times 2$ block of the projected
+covariance $\boldsymbol{\Sigma}'_i$ (Equation~\ref{eq:projection}), which gives
+the Gaussian's footprint on the image, and discards its extent along $z$.
+Z-Splat keeps exactly this discarded information.
+
+\paragraph*{Echosounder.}
+An echosounder has a single transducer with a wide beam. It cannot tell from
+which direction within the beam an echo came, only how long it took to return.
+Its measurement is therefore a 1D histogram $Z$ of returned energy over depth
+bins, also called a \emph{transient}. Z-Splat assumes that the camera and the
+echosounder are co-located and that the beam covers the camera's field of
+view~\cite{qu2024z}.
+
+To render the histogram, each Gaussian is described by its extent along the
+depth axis alone. This is a 1D Gaussian with mean $\mu_z$ and variance
+\begin{equation}
+  \sigma_{zz} =
+  \begin{bmatrix} 0 & 0 & 1 \end{bmatrix}
+  \boldsymbol{\Sigma}'_i
+  \begin{bmatrix} 0 \\ 0 \\ 1 \end{bmatrix},
+  \label{eq:zsplat_sigma_zz}
+\end{equation}
+i.e.\ the lower-right entry of $\boldsymbol{\Sigma}'_i$. The histogram is then
+built in three steps (Algorithm~1 in~\cite{qu2024z}):
+\begin{enumerate}
+  \item For every pixel, find the Gaussians that overlap it and sort them from
+    front to back, exactly as in camera rendering.
+  \item For each of these Gaussians, compute its opacity $\alpha$ at the pixel
+    and its transmittance $T$, again exactly as in camera rendering
+    (Equation~\ref{eq:camera-rendering}).
+  \item Instead of adding the Gaussian's colour to the pixel, add its
+    contribution $T \cdot \alpha$ to the depth bins near $\mu_z$, weighted by
+    its 1D depth profile:
+    \begin{equation}
+      Z[i] \mathrel{+}= T \cdot \alpha \cdot
+      \exp\!\left( -\frac{(z_i - \mu_z)^2}{2\,\sigma_{zz}} \right),
+      \label{eq:zsplat_echo}
+    \end{equation}
+    where $z_i$ is the centre of depth bin $i$. Only bins within three standard
+    deviations of the mean, $\mu_z \pm 3\sqrt{\sigma_{zz}}$, are updated, since
+    the contribution outside this range is negligible.
+\end{enumerate}
+All pixels add to the same histogram. Each Gaussian thus contributes according
+to how visible it is from the sensor ($T \cdot \alpha$) at the depth where it is
+located (its depth profile). Because $T$ and $\alpha$ are the same quantities as
+in camera rendering, occlusion is handled identically for both sensors: a
+Gaussian hidden behind an opaque one contributes neither to the image nor to the
+histogram.
+
+\paragraph*{Forward-looking sonar.}
+An FLS can be viewed as a row of echosounders side by side, one for each azimuth
+angle~\cite{qu2024z}. Z-Splat models this by letting the image axis $y$ play the
+role of azimuth and the depth axis $z$ the role of range. The remaining image
+axis $x$ is not resolved and corresponds to the elevation. The relevant part of
+the projected covariance is the block in the $y$--$z$ plane:
+\begin{equation}
+  \boldsymbol{\Sigma}'_{2D} =
+  \begin{bmatrix}
+    \sigma_{yy} & \sigma_{yz} \\
+    \sigma_{yz} & \sigma_{zz}
+  \end{bmatrix}.
+  \label{eq:zsplat_sigma_2d}
+\end{equation}
+The rendering (Algorithm~2 in~\cite{qu2024z}) follows the same three steps as for
+the echosounder, but the result is a 2D histogram $Z[j, i]$ over azimuth columns
+$j$ and depth bins $i$. Each Gaussian is added to the column $j$ that contains
+its centre $\mu_y$:
+\begin{equation}
+  Z[j, i] \mathrel{+}= T \cdot \alpha \cdot
+  \exp\!\left( -\frac{(z_i - \mu_z)^2}{2\,\sigma_{zz}} \right).
+  \label{eq:zsplat_fls}
+\end{equation}
+Summing over all pixels collapses the $x$ axis, which mirrors how an FLS sums all
+elevations into one pixel. Although Equation~\ref{eq:zsplat_sigma_2d} defines
+the full covariance in the $y$--$z$ plane, the algorithm only uses
+$\sigma_{zz}$. A Gaussian is therefore spread along depth but not across azimuth
+columns, regardless of its width along $y$.
+
+\subsection{Camera-Sonar Fusion}
+
+The Guassians are optimised with a weighted sum of a photometric loss and a sonar loss:
+
+\begin{equation}
+    \mathcal{L} = \underbrace{\lVert I - \hat{I} \rVert_1}_{\mathcal{L}_c} + w
+    \underbrace{\lVert S-S_{gs}\rVert_2}_{\mathcal{L}_s},
+    \label{eq:zsplat-loss}
+\end{equation}
+
+Where $S$ is the measured transient or FLS image and $S_{gs}$ the rendered one. The authors recommended $0.1\leq w \leq3$, and report that a schedule that emphasises sonar early in training did not help \cite{qu2024z}. Gradients from $\mathcal{L}_s$ flow into the depth-related parameters
+
+\subsection{Assumptions and Limitations}
+
+Z-Splat makes several simplifying assumptions that are relevant for this thesis.
+\begin{itemize}
+    \item \textbf{Cartesian approximation of the sonar geometry.} Depth along the optical axis is used in place of range, and elevation is collapsed along a straight image axis instead of along an arc of constant range. This is rasonable for a narrow field of view and distant scenes. Aqua-Splat \cite{ling2025aquasplat} shows that it mizes returns from different ranges and replaces it with splatting in the sonar's own polar coordinates. \todo{Check that this is actually how the code handles this}
+    \item \textbf{No water model.} Camera images are rendered with standard 3DGS, without attenuation or backscatter. In the only real underwater experiment, the authors evaluate geometry alone, reducing the Chamfer distance from $0.205$ to $0.124$ compared with camera-only 3DGS. and do not evaluate photometric quality, because scattering makes standard 3DGS unsuitable there \cite{qu2024z}.
+\end{itemize} 
+
+The last point is the counterpart of SeaSplat's limitation (Section ~\ref{sec:seasplat}). SeaSplat models the water but has no independent source of geometry. Z-Splat has an independent source of geometry but does not model the water. Both methods render the same depth-dependent quantities from the Gaussians, $\hat{Z}$ in SeaSplat and the depth marginal in Z-Splat, which is what makes it possible to combine them in a single model.
+
+\section{The Combined Method}
+\label{sec:combined}
+
+The combined method uses one set of Gaussians for both sensors. Camera views are rendered with the water model of
+SeaSplat (Section~\ref{sec:seasplat}), so the Gaussians represent the scene without water. Sonar views are rendered as
+range histograms, as in Z-Splat (Section~\ref{sec:zsplat}). The sonar does not change the water parameters directly.
+It moves the Gaussians, which changes the depth map $\hat Z$ that attenuation and backscatter depend on. In this way
+the sonar can give the water model the depth that the camera alone cannot provide in turbid water.
+
+\subsection{Sonar Rendering}
+
+As in Z-Splat, a sonar view is rendered with the same rasteriser as a camera view. The sonar is treated as a pinhole
+camera at the sonar pose, with the azimuth and elevation apertures of the sonar as its field of view. Image columns
+therefore correspond to azimuth and image rows to elevation. For every pixel $\mathbf{p}$, each Gaussian adds its
+visibility $T_i\,\alpha_i(\mathbf{p})$ (Equation~\ref{eq:camera-rendering}) to a histogram over range. Summing over all
+pixels in column $j$ integrates over elevation, as the sonar does:
+%
+\begin{equation}
+  \hat S[j,k] \;=\; \sum_{\mathbf{p} \in \text{column } j} \;\sum_{i}
+  T_i\,\alpha_i(\mathbf{p})\,
+  \exp\!\left(-\frac{(r_k - \mu_{r,i})^2}{2\,\sigma_{r,i}^2}\right),
+  \label{eq:combined-sonar}
+\end{equation}
+%
+where $r_k$ is the centre of range bin $k$, $\mu_{r,i}$ is the range of Gaussian $i$ from the sonar and
+$\sigma_{r,i}^2$ is its variance along the viewing ray.
+
+This differs from the Z-Splat paper (Section~\ref{sec:zsplat}) in three ways. First, the histogram is built over the
+range of the Gaussian from the sonar, not over its depth along the optical axis. This is what the sonar measures, and
+it is also what the authors' code does. Second, each pixel adds to its own column, so a Gaussian that covers several
+columns contributes to all of them. In the paper, a Gaussian is added only to the column of its centre. Third, we
+weight by $T_i\,\alpha_i$ as the paper does, while the authors' code uses $\alpha_i$ only. Without $T_i$, surfaces
+hidden behind the target still add echoes, so the rendered sonar image shows the back of the object, which the real
+sonar cannot see.
+
+The sonar intensity depends on material, incidence angle and gain, which the model does not represent. We therefore
+compare only the shape of each column. Both images are scaled so that every column has a maximum of one, written
+$\bar S$, and the sonar loss is
+%
+\begin{equation}
+  \mathcal{L}_{\text{son}} = \big\lVert \bar S - \bar{\hat S} \big\rVert_1 .
+  \label{eq:combined-sonar-loss}
+\end{equation}
+%
+This is an $L_1$ loss as in the authors' code. The paper states an $L_2$ loss (Equation~\ref{eq:zsplat-loss}).
+
+\subsection{Metric Depth in the Water Model}
+
+Camera views are rendered as in SeaSplat (Equation~\ref{eq:seasplat}), with one change. SeaSplat normalises the depth
+map $\hat Z$ to $[0,1]$ in every image, so the same point gets a different water distance in each view. Our poses are
+metric and the sonar fixes the scale of the scene, so we use $\hat Z$ in metres. The coefficients $\beta^D$ and
+$\beta^B$ are then in $\mathrm{m}^{-1}$ and mean the same in every view.
+\todo{Decide: present as deviation, or as "unnecessary for metric scenes"?}
+
+\subsection{Training Objective}
+
+Camera and sonar views form one pool. In every iteration, one view $v$ is drawn at random, without replacement until
+the pool is empty, and the Gaussians are updated with the loss of that view:
+%
+\begin{equation}
+  \mathcal{L}(v) =
+  \begin{cases}
+    \mathcal{L}_{\text{SeaSplat}}\big(\hat I_v, I_v\big), & v \text{ a camera view},\\[2pt]
+    \mathcal{L}_{\text{son}}\big(\hat S_v, S_v\big), & v \text{ a sonar view},
+  \end{cases}
+  \label{eq:combined-loss}
+\end{equation}
+%
+where $\mathcal{L}_{\text{SeaSplat}}$ is the photometric loss with the priors of Section~\ref{sec:seasplat}. Over many
+iterations this optimises the sum of both losses. The balance between them is set by the number of camera and sonar
+views in the pool, not by an explicit weight $w$ as in Equation~\ref{eq:zsplat-loss}.
+
+\subsection{Densification}
+
+Densification in 3DGS is driven by the positional gradients of the Gaussians in the image plane
+(Section~\ref{sec:3dgs}). We collect these statistics from camera views only. Sonar views update the Gaussians, but
+they do not decide where Gaussians are cloned or split.
+\todo{Decide the reason: (a) the virtual sonar image has a much lower resolution and a different meaning than a camera
+image, and/or (b) it keeps the number of Gaussians comparable between the camera-only and camera-sonar models.}
+
+\subsection{Corrections to the Z-Splat Sonar Gradients}
+
+When we first applied Z-Splat to the UXO data, the sonar made the target worse instead of better. We found three
+errors in the gradients of the sonar loss in the authors' rasteriser and corrected them
+(Appendix~\ref{app:sonar-gradients}). The rendered sonar image itself was not affected.
+
+The transmittance weighting also needs a new gradient. With $T_i$ in the weight, $\alpha_i$ also changes the
+transmittance of every Gaussian behind $i$:
+%
+\begin{equation}
+  \frac{\partial \mathcal{L}}{\partial \alpha_i}
+  = T_i\, s_i \;-\; \frac{1}{1-\alpha_i} \sum_{j > i} T_j\,\alpha_j\, s_j,
+  \qquad
+  s_i = \sum_k G_i(r_k)\, \frac{\partial \mathcal{L}}{\partial \hat S[k]},
+\end{equation}
+%
+where $G_i(r_k)$ is the range profile of Gaussian $i$ in Equation~\ref{eq:combined-sonar}. This has the same form as
+the colour gradient in 3DGS and is computed with a running sum from back to front.

@@ -1,0 +1,25 @@
+\chapter{Corrections to the Z-Splat Sonar Gradients}
+\label{app:sonar-gradients}
+
+The backward pass of the Z-Splat rasteriser for forward-looking sonar had three errors in the gradients of the sonar
+loss. We found them by comparing the backward pass with the derivative of the forward pass. The forward pass, and so
+the rendered sonar image, is not affected.
+
+\begin{enumerate}
+  \item Narrow Gaussians. When the range extent of a Gaussian is smaller than a third of a range bin, the forward pass
+        replaces its range profile by a constant, so the rendered histogram does not depend on its exact range or
+        variance. The backward pass still computed the derivative of the profile with respect to both. These gradients
+        were up to four orders of magnitude too large and often had the wrong sign. We set them to zero, as the forward
+        pass implies.
+  \item Order of the opacity gradient. The gradient of the sonar loss with respect to $\alpha_i$ was added only after
+        the gradient of $\alpha_i$ had been passed on to the projected 2D mean and covariance. The sonar loss could
+        therefore not move a Gaussian across the sonar image or change its footprint, and the scale gradient was about
+        halved. We add it before it is passed on.
+  \item A typo in the projection Jacobian. Its derivative with respect to $t_z$ used $1/t_z^2$ instead of $t_z^2$,
+        which affects the gradient of the range variance with respect to position.
+\end{enumerate}
+
+We checked the corrected gradients against central finite differences of the forward pass. For the 3{,}000 most opaque
+Gaussians in a UXO sonar view, the median relative error of the position gradient dropped from 100\,\% to below 4\,\%,
+and that of the scale gradient from 56\,\% to below 1\,\%.
+% src: method repo docs/zsplat_sonar_gradients.md

@@ -1,0 +1,274 @@
+\chapter{Experiments}
+\label{ch:experiments}
+
+\section{Overview of the Experiments}
+\label{sec:exp-overview}
+
+The experiments fall into three groups. The first checks our implementation: that our port of SeaSplat reproduces the
+original code, and that the corrected sonar gradients (Section~\ref{sec:combined}) work. The second is the main
+experiment, a turbidity study on the UXO dataset. It trains the four configurations of Table~\ref{tab:configurations}
+at four levels of synthetic turbidity: the original clear water and the levels T1, T3 and T5
+(Section~\ref{sec:uxo-turbidity}). Because the turbidity is synthetic, the scene, the poses and the ground-truth mesh
+are the same at every level, so any change between levels is caused by the water. A follow-up experiment tests a
+change that the turbidity study suggested. The third group repeats the comparison under real turbidity on the
+Sonar-MASt3R dataset. Table~\ref{tab:experiments} relates each experiment to the research questions of
+Section~\ref{sec:rq}.
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{p{0.32\linewidth}p{0.18\linewidth}p{0.40\linewidth}}
+    \toprule
+    Experiment & Data & Purpose \\
+    \midrule
+    SeaSplat port (\ref{sec:exp-seasplat}) & SeaThru-NeRF Panama & Checks the water model used in SeaSplat and the combined model \\
+    Sonar gradient corrections (\ref{sec:exp-gradients}) & UXO, clear & Checks the sonar supervision used in Z-Splat and the combined model \\
+    Turbidity study (\ref{sec:exp-turbidity}) & UXO, clear to T5 & RQ1, RQ2 (geometry), RQ3 (geometry, appearance, restoration) \\
+    Near-camera pruning (\ref{sec:exp-near-prune}) & UXO, T3 & Follow-up to the turbidity study \\
+    Real turbidity (\ref{sec:exp-mast3r}) & Sonar-MASt3R, 8 levels & RQ3 under real turbidity (appearance only) \\
+    \bottomrule
+  \end{tabular}
+  \caption{Experiments and the questions they answer.}
+  \label{tab:experiments}
+\end{table}
+
+The four configurations form a $2 \times 2$ design, in which the water model and the sonar are each switched on or
+off (Table~\ref{tab:configurations}). Comparing SeaSplat with 3DGS shows the effect of the water model, comparing
+Z-Splat with 3DGS shows the effect of the sonar, and the combined model shows whether the two effects add up.
+
+\begin{table}[ht]
+  \centering
+  \begin{tabular}{lcc}
+    \toprule
+    Configuration & Water model & Sonar views \\
+    \midrule
+    3DGS (camera only) & -- & -- \\
+    SeaSplat & \checkmark & -- \\
+    Z-Splat & -- & \checkmark \\
+    Combined & \checkmark & \checkmark \\
+    \bottomrule
+  \end{tabular}
+  \caption{The four configurations. All are trained with the same code (Section~\ref{sec:implementation}).}
+  \label{tab:configurations}
+\end{table}
+
+Before running the experiments, we expected the following:
+\todo{These must be what you expected BEFORE seeing results. Rewrite them in your own terms or drop them.}
+%
+\begin{itemize}
+  \item \textbf{H1.} The geometric accuracy of all methods decreases with turbidity, and the camera-only model
+        degrades fastest, since it has neither a model of the water nor an independent source of geometry.
+  \item \textbf{H2.} Under turbidity, the combined model is more accurate than SeaSplat and Z-Splat, since the sonar
+        constrains the depth on which the water model depends.
+  \item \textbf{H3.} The sonar mainly improves geometry, while the water model mainly improves appearance, and the
+        contribution of both grows as visibility decreases.
+\end{itemize}
+
+\section{Evaluation Protocol}
+\label{sec:eval-protocol}
+
+All configurations are evaluated on the same held-out camera views. On UXO, every tenth frame (frames 9, 19, \dots,
+249) is held out, which gives 25 test views and 232 training views. Sonar views are used for training only: the sonar
+is meant to improve the reconstruction seen by the camera, and a rendered sonar image cannot be compared with
+configurations that have no sonar. Each model is trained once and evaluated after its last iteration. When two
+configurations are compared, the difference is computed per test view, and we report its mean with a 95\,\% bootstrap
+confidence interval.
+\todo{Confirm the bootstrap settings (number of resamples, script) and add them here.}
+
+\subsection{Photometric Evaluation}
+\label{sec:eval-photometric}
+
+Each test view is rendered and compared with the captured image using the three standard metrics of
+3DGS~\cite{kerbl20233dgaussiansplattingrealtime}: peak signal-to-noise ratio (PSNR), structural similarity (SSIM)~\cite{wang2004ssim} and
+learned perceptual image patch similarity (LPIPS)~\cite{zhang2018lpips} with a VGG backbone. For SeaSplat and the
+combined model, the compared image is the underwater image $\hat I$, i.e.\ the restored image with the water model
+applied, since this is what the camera records.
+
+These metrics measure how well a model reproduces the captured image, including the water. Under turbidity the test
+images are dominated by backscatter, and a model can score well by reproducing the haze without the target behind it.
+We therefore read the photometric results together with the geometric ones.
+
+\subsection{Restoration}
+\label{sec:eval-restoration}
+
+Because the turbidity is synthetic, the clear image of every turbid test view is known. This lets us measure whether a
+model recovers the target as it looks without water. For SeaSplat and the combined model, we compare the restored image
+$\hat J$ (Section~\ref{sec:seasplat}) with the clear image. Camera-only 3DGS and Z-Splat have no water model, so we
+compare their normal render with the clear image, since that is the best view of the scene they can offer. The
+restored image is rendered on a black background, so a score over the whole image would mostly measure the
+background. We therefore compute PSNR on the pixels covered by the ground-truth mesh, eroded by 2 pixels, and SSIM and
+LPIPS on the bounding box of the target, enlarged by 16 pixels.
+% src: method repo scripts/uxo_restoration_eval.py (ERODE_PX = 2, CROP_PAD = 16)
+
+\subsection{Geometric Evaluation}
+\label{sec:eval-geometric}
+
+Geometric accuracy is measured against the ground-truth mesh of the target (Section~\ref{sec:uxo-gt}). Only the target
+has ground truth, so the tank floor, the walls and the stand are not scored.
+
+\paragraph*{Rendered depth.} A 3DGS model has no explicit surface, so the depth must be taken from the rendering. The
+usual choice is the opacity-weighted mean depth along each ray. Faint Gaussians in front of the surface pull it
+towards the camera, and a partly transparent surface pulls it towards the background. Both happen under turbidity. We
+therefore use the \emph{median depth}, the depth of the Gaussian at which the transmittance along the ray first falls
+below $0.5$:
+%
+\begin{equation}
+  \hat z_{\text{med}}(\mathbf{p}) = t_{z,k}, \qquad
+  k = \min\{\, i : T_{i+1}(\mathbf{p}) < 0.5 \,\},
+  \label{eq:median-depth}
+\end{equation}
+%
+with $T_{i+1} = \prod_{j \le i}(1 - \alpha_j)$ as in Equation~\ref{eq:camera-rendering}. It does not move when faint
+Gaussians are added in front of the surface. The median depth is used only for evaluation, and no loss depends on it.
+
+\paragraph*{Depth error.} For every test view, the ground-truth depth is the depth of the nearest mesh surface in each
+pixel. A pixel is scored if the mesh covers it, it is more than 2 pixels from the outline of the target, and the
+rendered opacity is above $0.5$. The share of target pixels that are scored is reported as the \emph{coverage}. On the
+scored pixels we report the median absolute depth error, and the median signed error, which shows whether a model
+places the target too close or too far. Both are averaged over the test views. Views in which no target pixel is
+scored are left out of the average and reported.
+
+\paragraph*{Chamfer distance and F-score.} The depth error does not show whether the model as a whole has the right
+shape. For this, the median-depth maps of all test views are back-projected into a point cloud $\mathcal{P}$ of the
+model, and the ground-truth depth maps of the same views into a point cloud $\mathcal{Q}$ of the visible part of the
+mesh. Model points outside the bounding box of the mesh, enlarged by 2\,cm, are discarded. Following
+Z-Splat~\cite{qu2024z}, we report the Chamfer distance
+%
+\begin{equation}
+  d_{\text{CD}} =
+  \underbrace{\frac{1}{|\mathcal{P}|} \sum_{\mathbf{p} \in \mathcal{P}} \min_{\mathbf{q} \in \mathcal{Q}}
+  \lVert \mathbf{p} - \mathbf{q} \rVert}_{\text{accuracy}}
+  \;+\;
+  \underbrace{\frac{1}{|\mathcal{Q}|} \sum_{\mathbf{q} \in \mathcal{Q}} \min_{\mathbf{p} \in \mathcal{P}}
+  \lVert \mathbf{q} - \mathbf{p} \rVert}_{\text{completeness}},
+  \label{eq:chamfer}
+\end{equation}
+%
+and the F-score at 5\,mm, the harmonic mean of precision (the share of model points within 5\,mm of the ground truth)
+and recall (the share of ground-truth points within 5\,mm of the model). Because $\mathcal{Q}$ comes from the test
+views, completeness only asks whether the surface seen by the cameras is reconstructed.
+
+The ground truth itself is accurate to a few millimetres and its scale is uncertain by about 5\,\%
+(Section~\ref{sec:uxo-gt}), so differences of a few millimetres between methods should be interpreted with care.
+
+\subsection{Qualitative Evaluation}
+\label{sec:eval-qualitative}
+
+Averages over many views can hide failures such as floaters, missing parts of the scene or a target replaced by haze.
+For selected test views we therefore show the renders of all configurations next to the captured image at every
+turbidity level. Next to each render we show the median-depth error on the target as a colour map, clipped at
+$\pm 30$\,mm, with one colour for surfaces in front of the ground truth and another for surfaces behind it. Pixels
+where the model is transparent are marked separately.
+\todo{Name the actual colours once the figure is final.}
+
+\section{Validation Experiments}
+\label{sec:exp-validation}
+
+\subsection{SeaSplat Port}
+\label{sec:exp-seasplat}
+
+We train the original SeaSplat code and our port on the Panama scene of the SeaThru-NeRF dataset~\cite{levy2023seathrunerfneuralradiancefields}
+with the same data and settings: 18 images at full resolution ($1795 \times 1188$), every eighth image held out (3 test
+views), spherical harmonics of degree 0, 30{,}000 iterations, the water model switched on after 10{,}000 iterations,
+depth normalised per image as in SeaSplat, and the position learning rate of the original 3DGS. Each is trained once.
+SeaSplat computes its metrics on the rendered images in memory, while we compute ours from saved 8-bit images. Both
+use LPIPS with a VGG backbone.
+% src: method repo scripts/validate_seasplat_panama.sh
+
+\subsection{Sonar Gradient Corrections}
+\label{sec:exp-gradients}
+
+On the clear UXO scene, we add the changes of Section~\ref{sec:combined} one at a time and compare each with camera-only
+3DGS: first the original Z-Splat code, then the corrected gradients, then the transmittance weighting, and finally the
+sonar pose correction (Section~\ref{sec:uxo-sonar-poses}) together with densification from camera views only. These
+runs use spherical harmonics of degree 3 and were made before the main experiment, so their scores cannot be compared
+with those of the turbidity study.
+% src: method repo docs/zsplat_sonar_gradients.md (runs old code 46a08ae, _gradfix, _gradfix_T, sonarcal_..._T_dcam)
+
+\section{Turbidity Study}
+\label{sec:exp-turbidity}
+
+We train each of the four configurations once at each of the four levels (clear, T1, T3 and T5), which gives 16
+models. All use the UXO scene with the corrected sonar poses, the same split, the same initial points and the settings
+of Section~\ref{sec:implementation}. Every model is evaluated with all measures of Section~\ref{sec:eval-protocol}.
+
+\section{Follow-up: Pruning Near the Cameras}
+\label{sec:exp-near-prune}
+
+In the turbidity study, from T3 onwards, the models place large opaque Gaussians 0.24--0.35\,m in front of the
+cameras, away from any surface (Chapter~\ref{ch:results}). The sonar cannot remove them. It sits behind the camera and
+its range window starts at 0.70\,m, so it does not observe the first 0.4\,m in front of the camera. As a simple test,
+we remove every Gaussian within 0.5\,m of any training camera, at every densification interval during the whole run.
+The surfaces of the scene start about 0.6\,m from the cameras, so this only removes Gaussians that cannot belong to the
+scene. We train all four configurations at T3 with this change, and Z-Splat with two more seeds.
+% src: method repo docs/uxo_turbidity_results.md (fix attempts B, Z-Splat repeat s0/s1); train.py near_prune;
+% T_camera_sonar t = (-0.004, 0.155, -0.276) m -> window start 0.695 m is ~0.42 m in front of the camera
+\todo{Add the diagnosis of the Z-Splat result at T3 once you have an explanation.}
+
+\section{Real Turbidity: Sonar-MASt3R}
+\label{sec:exp-mast3r}
+
+We train camera-only 3DGS and Z-Splat at the eight turbidity levels of the Sonar-MASt3R dataset
+(Section~\ref{sec:data-mast3r}), on the trajectory that was recorded at every level. There is no ground-truth
+geometry, so only the photometric measures apply. Each level is a separate recording with its own frames, so we
+compare the two configurations within each level and not across levels.
+\todo{These runs use SH degree 3 and only two configurations. Rerun at SH 0 with all four, or state it as a
+limitation. Report the runs with the corrected gradients (gradfix\_T\_dcam), not the 2026-11-26 runs with the original
+code.}
+% Chepstow: add a section here if time allows.
+
+\section{Implementation Details}
+\label{sec:implementation}
+
+\paragraph*{Code base.} All configurations are implemented in one code base, so they share the rasteriser, data
+loading and evaluation. It is based on the authors' implementation of Z-Splat for forward-looking
+sonar\footnote{\url{https://github.com/QuintonQu/gaussian-splatting-with-depth}, branch
+\texttt{gaussian-splatting-with-depth-FLS-2}, with the rasteriser
+\url{https://github.com/QuintonQu/diff-gs-with-depth}, branch \texttt{diff-gs-main-FLS-2}.}, which is a fork of the
+original 3DGS implementation~\cite{kerbl20233dgaussiansplattingrealtime}. We ported the water model and the losses of SeaSplat from the
+authors' code\footnote{\url{https://github.com/dxyang/seasplat}, commit \texttt{ddc6259}.} with its default settings.
+Z-Splat and the combined model use the corrections and the transmittance weighting of Section~\ref{sec:combined}, and
+collect densification statistics from camera views only.
+
+\paragraph*{Common settings.} All configurations use spherical harmonics of degree 0, because SeaSplat needs
+view-independent colours and we use the same representation for all. Camera images are used at half resolution
+($960 \times 540$). The Gaussians start from 100{,}000 points drawn uniformly in a 2.6\,m cube around the target, so no
+method starts from geometry measured by either sensor. All other settings are the defaults of the Z-Splat code. These
+equal the defaults of the original 3DGS, except that the learning rate of the Gaussian positions is ten times higher
+($1.6 \times 10^{-3}$ decaying to $10^{-5}$, instead of $1.6 \times 10^{-4}$ to $1.6 \times 10^{-6}$). The
+densification gradient threshold is $2 \times 10^{-4}$, the opacity pruning threshold $0.005$, and $\lambda = 0.2$.
+% src: method repo arguments/__init__.py OptimizationParams; output/scripts/run_uxo_matrix_sh0.sh
+\todo{Move the initialisation to the Data chapter if you prefer.}
+
+\paragraph*{Training length.} Camera-only models are trained for 30{,}000 iterations. A camera-sonar model spends
+about half of its iterations on sonar views (257 sonar views and 232 camera training views). Its iterations are
+therefore scaled by $R = (232 + 257)/232 \approx 2.11$ to 63{,}233, so that every model takes the same number of steps
+on the camera images. The densification interval, start and end, the opacity reset interval and the schedule of the
+position learning rate are scaled by the same factor.
+
+\paragraph*{Water model.} The settings follow the SeaSplat defaults. The water model is switched on after 10{,}000
+camera steps. Before that, a learned constant background colour, initialised to $(0.05, 0.25, 0.8)$, is placed behind
+the Gaussians, and it initialises $B^\infty$ when the water model is switched on. Then follow 1{,}000 steps that update
+only the medium and 2{,}000 steps that update only the Gaussians, without densification. After that, 50 medium-only
+steps are added every 100 camera steps. These extra steps do not count as iterations. In the camera-sonar models this
+schedule counts camera steps only, so adding sonar views does not change it. As in the SeaSplat code, the underwater
+image is clamped to $[0,1]$, and pixels that no Gaussian covers get the largest depth in the image. The medium
+parameters are optimised with Adam at a learning rate of $0.01$, with $\beta^D$ initialised to $(1.1, 0.95, 0.95)$ and
+$\beta^B$ and $B^\infty$ at random. The loss weights are $1.0$ for the depth-weighted $L_1$ loss, $2.0$ for depth
+smoothness, $0.01$ for the background-opacity loss, $0.1$ for the gray-world prior (after 10{,}000 camera steps),
+$2.0$ for saturation and $1.0$ for backscatter (both once the water model is on).
+
+\paragraph*{Sonar.} The range bins of the rendered histogram are the range samples of the measured sonar image, so no
+interpolation along range is needed. The preprocessing of the measured images is described in
+Section~\ref{sec:uxo-sonar-prep}. The virtual sonar camera has $131 \times 64$ pixels and the histogram 441 range bins.
+% src: computed from prepared/.../_colmap_sonarcal/transforms.json with the reader's rule (scene/sonar_camera_reader.py)
+
+\paragraph*{Hardware.} All models were trained on a single NVIDIA GeForce RTX 2080 with 8\,GB of memory.
+\todo{Add typical training time per configuration.}
+
+\todo{Suggestion (Claude): the three paragraphs below repeat Section~\ref{sec:eval-qualitative} and could be deleted. Your text, your call.}
+
+3DGS is rooted in doing photorealistic novel view synthesis, and thus it is important that in evaluating 3DGS variants, we also take into account the visual quality of the renders. A simple side-by-side comparison can reveal how well each method handles a given scene, does it introduce artefacts such as floaters or does it leave out parts of the scene.
+
+When we evaluate each method we create side by side comparisons of selected rendered views from each method. 
+
+In this section we will describe the chosen experiments and present the metric and visual results of these.
