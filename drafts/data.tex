@@ -16,9 +16,46 @@ An ideal dataset for this thesis meets the following requirements.
 
 The candidates fall into two categories. \emph{Tank datasets} are recorded in a test tank, usually with the sensors on a gantry or a robot arm. The trajectory is controlled and can be repeated, the sensor poses follow from the gantry or the arm, and the objects in the tank can be measured. The water can also be made turbid on purpose, and the same trajectory recorded again at several levels. \emph{Real-world datasets} are recorded from an underwater vehicle in the sea, or other natural body of water. They show real turbidity, but only at the level present on the day of recording. The level cannot be varied, the poses come from the navigation of the vehicle, and ground-truth geometry is rarely available.
 
-The two categories answer different questions. Only a tank dataset can show how the methods change with turbidity, because only there the scene and the poses stay the same while the turbidity changes. A real-world dataset can show whether the results carry over to real water. Table ??? shows a table of candidate datasets.
+The two categories answer different questions. Only a tank dataset can show how the methods change with turbidity, because only there the scene and the poses stay the same while the turbidity changes. A real-world dataset can show whether the results carry over to real water. Table~\ref{tab:dataset-selection} lists the candidate datasets we examined.
 
-\missingfigure{datasets table}
+\begin{table}[t]
+  \centering
+  \small
+  \makebox[\textwidth][c]{%
+  \begin{tabular}{@{} l l c c c l l l c @{}}
+    \toprule
+    Dataset & Environment & Synthetic & Camera & FLS & Poses & Turbidity & Ground truth & Chosen \\
+    \midrule
+    \multicolumn{9}{@{}l}{\emph{Tank}} \\
+    UXO~\cite{dahn2024uxo} & Test tank & \no & \yes & \yes & Gantry & Clear only & Target mesh & \yes \\
+    Opti-acoustic~\cite{collado2025optiacoustic} & Test tank & \no & \yes & \yes & Odometry & 3 levels (synthetic) & CAD models & \no \\
+    Sonar-MASt3R~\cite{phung2026sonarmast3rrealtimeoptiacousticfusion} & Test tank & \no & \yes & \yes & Robot arm & 8 levels (real) & None & \yes \\
+    SOTRUE~\cite{sotrue} & Test tank & \no & \yes & ? & ? & Increasing (real) & ? & \no \\
+    AONeuS~\cite{AONeuS} & Test tank & \no & \yes & \yes & ? & ? & ? & \no \\
+    \midrule
+    \multicolumn{9}{@{}l}{\emph{Real-world}} \\
+    Opti-acoustic~\cite{collado2025optiacoustic} & Marina & \no & \yes & \yes & Odometry & Natural & None & \no \\
+    Chepstow \todo{cite} & Quarry & \no & \yes & \yes & INS & Natural & None & \no \\
+    Sunboat \todo{cite} & Sea & \no & \yes & \yes & Navigation & Natural & None & \no \\
+    SeaThru-NeRF~\cite{levy2023seathrunerfneuralradiancefields} & Sea & \no & \yes & \no & COLMAP & Natural & None & (\yes) \\
+    \midrule
+    \multicolumn{9}{@{}l}{\emph{Synthetic}} \\
+    Z-Splat~\cite{qu2024z} & Simulated & \yes & \yes & \yes & Known & None & Scene mesh & \no \\
+    SonarSweep~\cite{chen2025sonarsweep} & ? & ? & \yes & \yes & ? & ? & ? & \no \\
+    \bottomrule
+  \end{tabular}%
+  }
+  % src: UXO: factsheet_datasets_poses.md; opti-acoustic: tank STL models, Jerlov 5C/7C/9C applied to the clear
+  % recording, marina_pier COLMAP failed; Sonar-MASt3R: arm FK poses, 8 real levels, no GT; Chepstow: INS + calibration,
+  % docs/chepstow_baseline.md; Sunboat: no extrinsics, +-50 ms pairing (inspected 2026-11-25);
+  % SeaThru-NeRF: camera only, COLMAP poses, used to validate the SeaSplat port (Section~\ref{sec:exp-seasplat});
+  % Z-Splat: Mitsuba scenes, from the Z-Splat paper
+  \todo{Fill the ? cells from the SOTRUE, AONeuS and SonarSweep papers, or drop the rows. Add SoViS~\cite{chen2026sovis}?}
+  \caption{Candidate datasets. Synthetic: the scene is rendered, not recorded. FLS: forward-looking sonar images.
+  Turbidity: the levels in the recordings; synthetic levels are added to clear images afterwards. Chosen: (\yes) means
+  used only to validate the SeaSplat port.}
+  \label{tab:dataset-selection}
+\end{table}
 
 \paragraph*{Chosen datasets.} No tank dataset meets all requirements. The UXO dataset has the most accurate poses and the only ground-truth model of its target, but it was recorded in clear water only. The tank part of the opti-acoustic dataset has turbidity levels and ground-truth models, but the levels were made by degrading the camera images of one recording, the sequences are short (74 and 177 frames), and the odometry poses differ from a COLMAP reconstruction by $6.5^\circ$ in the median. The Sonar-MASt3R dataset is the only one with real turbidity at several levels, but it has no ground-truth geometry, and its sonar data is only stored as rendered fan images, not as raw sonar samples.
 % src: opti tank_sea_wall vs COLMAP 5.7 cm / 6.5 deg (mostly a constant 6.2 deg roll, cause unresolved);

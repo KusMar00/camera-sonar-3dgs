@@ -5,13 +5,14 @@ IT University of Copenhagen. Supervisors: Stella Grasshof and Olaya Alvarez Tuno
 the files here are drafts and fact sheets to write from. The user's own understanding is the deliverable: every
 claim must be one the user can explain and defend.
 
-## Research questions (from the thesis draft)
+## Research questions (as in drafts/introduction.tex, 2026-12-14)
 
-- RQ1: How does geometric accuracy of camera-only 3DGS, SeaSplat and Z-Splat change from clear water to Jerlov 9C,
-  against ground-truth geometry?
-- RQ2: Does combining the water model with sonar supervision give lower geometric error than either alone?
-- RQ3: How much do the water model and the sonar each contribute to geometry and to novel-view appearance as
-  turbidity increases?
+- RQ1: How does turbidity affect existing methods? How do the geometry and appearance of camera-only 3DGS, SeaSplat
+  and Z-Splat change with increasing turbidity.
+- RQ2: Does the combination help? Does a 3DGS model that combines the water model with sonar supervision give lower
+  geometric error than either part alone, under turbid conditions?
+- RQ3: Where does each part help? How much do the water model and the sonar each contribute to geometric accuracy
+  and to how the scene looks from new viewpoints, as turbidity increases?
 
 ## Chapter structure (agreed with supervisor 2026-12-09) and programme guideline
 
@@ -58,8 +59,20 @@ every change; the user copies it to Overleaf. No .bib here yet, so citation keys
 
 ## Open decisions (the user's)
 
-- Rephrase the RQs (user wants to, 2026-12-09). Known issues: RQ1 says "to Jerlov 9C" but T3/T5 go beyond 9C;
-  RQ3's "how the scene looks from new viewpoints" is what the restoration metric (target-only) would measure.
+- Rephrase the RQs. User 2026-12-14: keep them as they are for now, fine-tune later. Open points:
+  - RQ1 misses its question mark; "increasing turbidity" should name the range (clear to beyond Jerlov 9C,
+    synthetic: T3/T5 go beyond 9C).
+  - RQ3's "how the scene looks" must say turbid render (PSNR) or restored target (restoration metric); they disagree.
+  - RQ2 and RQ3 overlap (RQ2 is the combined cell of the 2x2 design). RQ2's answer is already "no" (combined model
+    degenerates from T1, no surface from T3).
+  - The sonar-loss finding has no RQ: L1 sonar loss beaten by an empty render, helps only while haze shields the
+    scene, pushes the casing out of view without that shield (method repo docs/uxo_turbidity_results.md); W1 loss
+    tested as a fix.
+  - Claude's proposal (not adopted): RQ1 as is with range named; RQ2 = what water model and sonar contribute,
+    alone and combined (geometry, appearance, restoration; merges old RQ2 + RQ3); RQ3 = why sonar supervision helps or
+    fails and whether a range-agreement loss (per-column Wasserstein) fixes it. Word RQ3 after the W1 results: if W1
+    does not help, narrow it to the diagnosis. Update H1-H3 and the experiment -> RQ table in experiments.tex to match
+    (H's must be pre-result expectations; say honestly the new RQ3 came from the diagnosis).
 
 - Data chapter: drop the "Exploratory data analysis" heading and put EDA findings where they justify a choice
   (recommended), or keep it.
