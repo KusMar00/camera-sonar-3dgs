@@ -4,21 +4,19 @@
 \section{Dataset Selection}
 \label{sec:dataset-selection}
 
-An ideal dataset for this thesis meets the following requirements. 
+An ideal dataset for the experiments in this thesis meets the following requirements. It is \emph{recorded underwater}. It contains \emph{camera images and FLS images that are synchronised}, i.e. recorded close enough in time to be paired. It provides \emph{sensor poses}, or at least the extrinsic calibration between the sensors, so that the pose of each sensor can be derived. It contains \emph{several levels of turbidity}, so that the methods can be compared as visibility decreases. It has \emph{ground-truth geometry} of the scene for the geometric evaluation in RQ1 and RQ2.
+
+Known datasets fall into three categories:
 
 \begin{itemize}
-    \item It is recorded underwater.
-    \item It contains camera images and FLS images that are synchronised, i.e.\ recorded close enough in time to be paired.
-    \item It provides sensor poses, or at least the extrinsic calibration between the sensors, so that the pose of each sensor can be derived.
-    \item It contains several levels of turbidity, so that the methods can be compared as visibility decreases.
-    \item It has ground-truth geometry of the scene for the geometric evaluation in RQ1 and RQ2.
-\end{itemize}
+    \item \emph{Tank datasets} are recorded in a test tank, usually with the sensors on a gantry or a robot arm. The trajectory is controlled and can be repeated, the sensor poses follow from the gantry or the arm, and the objects in the tank can be measured. The water can also be made turbid on purpose, and the same trajectory recorded again at several levels.
+    \item \emph{Real-world datasets} are recorded from an underwater vehicle in the sea, or other natural body of water. They show real turbidity, but only at the level present on the day of recording. The level cannot be varied, the poses come from the navigation of the vehicle, and ground-truth geometry is rarely available.
+    \item \emph{Synthetic datasets} are rendered from software that simulates real cameras and sonar. One example is the Mitsuba 3 renderer \cite{jakob2022mitsuba3}, which is used to render one of the datasets for Z-Splat \cite{qu2024z}. Since we are mostly interested in using 3DGS in real water, synthetic datasets are not the first choice for this thesis.
+\end{itemize} 
 
-The candidates fall into two categories. \emph{Tank datasets} are recorded in a test tank, usually with the sensors on a gantry or a robot arm. The trajectory is controlled and can be repeated, the sensor poses follow from the gantry or the arm, and the objects in the tank can be measured. The water can also be made turbid on purpose, and the same trajectory recorded again at several levels. \emph{Real-world datasets} are recorded from an underwater vehicle in the sea, or other natural body of water. They show real turbidity, but only at the level present on the day of recording. The level cannot be varied, the poses come from the navigation of the vehicle, and ground-truth geometry is rarely available.
+The three categories answer different questions. Tank- and synthetic dataset can show how the methods change with turbidity, because only there the scene and the poses stay the same while the turbidity changes. A real-world dataset can show whether the results carry over to real water. Table~\ref{tab:dataset-selection} lists the candidate datasets we examined.
 
-The two categories answer different questions. Only a tank dataset can show how the methods change with turbidity, because only there the scene and the poses stay the same while the turbidity changes. A real-world dataset can show whether the results carry over to real water. Table~\ref{tab:dataset-selection} lists the candidate datasets we examined.
-
-\begin{table}[t]
+\begin{table}[H]
   \centering
   \small
   \makebox[\textwidth][c]{%
@@ -35,29 +33,24 @@ The two categories answer different questions. Only a tank dataset can show how 
     \midrule
     \multicolumn{9}{@{}l}{\emph{Real-world}} \\
     Opti-acoustic~\cite{collado2025optiacoustic} & Marina & \no & \yes & \yes & Odometry & Natural & None & \no \\
-    Chepstow \todo{cite} & Quarry & \no & \yes & \yes & INS & Natural & None & \no \\
-    Sunboat \todo{cite} & Sea & \no & \yes & \yes & Navigation & Natural & None & \no \\
-    SeaThru-NeRF~\cite{levy2023seathrunerfneuralradiancefields} & Sea & \no & \yes & \no & COLMAP & Natural & None & (\yes) \\
+    Chepstow & Quarry & \no & \yes & \yes & INS & Natural & None & \no \\
+    Sunboat & Sea & \no & \yes & \yes & Navigation & Natural & None & \no \\
+    SeaThru-NeRF~\cite{levy2023seathrunerfneuralradiancefields} & Sea & \no & \yes & \no & COLMAP & Natural & None & \yes \\
     \midrule
     \multicolumn{9}{@{}l}{\emph{Synthetic}} \\
     Z-Splat~\cite{qu2024z} & Simulated & \yes & \yes & \yes & Known & None & Scene mesh & \no \\
     SonarSweep~\cite{chen2025sonarsweep} & ? & ? & \yes & \yes & ? & ? & ? & \no \\
     \bottomrule
   \end{tabular}%
+  
   }
-  % src: UXO: factsheet_datasets_poses.md; opti-acoustic: tank STL models, Jerlov 5C/7C/9C applied to the clear
-  % recording, marina_pier COLMAP failed; Sonar-MASt3R: arm FK poses, 8 real levels, no GT; Chepstow: INS + calibration,
-  % docs/chepstow_baseline.md; Sunboat: no extrinsics, +-50 ms pairing (inspected 2026-11-25);
-  % SeaThru-NeRF: camera only, COLMAP poses, used to validate the SeaSplat port (Section~\ref{sec:exp-seasplat});
-  % Z-Splat: Mitsuba scenes, from the Z-Splat paper
-  \todo{Fill the ? cells from the SOTRUE, AONeuS and SonarSweep papers, or drop the rows. Add SoViS~\cite{chen2026sovis}?}
-  \caption{Candidate datasets. Synthetic: the scene is rendered, not recorded. FLS: forward-looking sonar images.
-  Turbidity: the levels in the recordings; synthetic levels are added to clear images afterwards. Chosen: (\yes) means
-  used only to validate the SeaSplat port.}
+  \caption{Candidate datasets. Synthetic: the scene is rendered, not recorded. FLS: forward-looking sonar images. Turbidity: the levels in the recordings; synthetic levels are added to clear images afterwards.}
   \label{tab:dataset-selection}
 \end{table}
 
-\paragraph*{Chosen datasets.} No tank dataset meets all requirements. The UXO dataset has the most accurate poses and the only ground-truth model of its target, but it was recorded in clear water only. The tank part of the opti-acoustic dataset has turbidity levels and ground-truth models, but the levels were made by degrading the camera images of one recording, the sequences are short (74 and 177 frames), and the odometry poses differ from a COLMAP reconstruction by $6.5^\circ$ in the median. The Sonar-MASt3R dataset is the only one with real turbidity at several levels, but it has no ground-truth geometry, and its sonar data is only stored as rendered fan images, not as raw sonar samples.
+\subsection*{Chosen datasets}
+
+No tank dataset meets all requirements. The UXO dataset has the most accurate poses and the only ground-truth model of its target, but it was recorded in clear water only. The tank part of the opti-acoustic dataset has turbidity levels and ground-truth models, but the levels were made by degrading the camera images of one recording, the sequences are short (74 and 177 frames), and the odometry poses differ from a COLMAP reconstruction by $6.5^\circ$ in the median. The Sonar-MASt3R dataset is the only one with real turbidity at several levels, but it has no ground-truth geometry, and its sonar data is only stored as rendered fan images, not as raw sonar samples.
 % src: opti tank_sea_wall vs COLMAP 5.7 cm / 6.5 deg (mostly a constant 6.2 deg roll, cause unresolved);
 % Sonar-MASt3R bags contain only /oculus_viewer/image, no pings
 
@@ -71,20 +64,14 @@ The main experiments use the UXO dataset~\cite{dahn2024uxo}. It contains synchro
 \begin{figure}[h!]
     \centering
     \includegraphics[width=1\linewidth]{figs/uxo_teaser.png}
-    \caption{Sample frames from the UXO dataset. Taken from the UXO dataset GitHub repository}
+    \caption{Sample frames from the UXO dataset GitHub repository \cite{dahn2024uxo}}
     \label{fig:uxo-teaser}
 \end{figure}
 
 \subsection{Recording Setup}
 \label{sec:uxo-setup}
 
-The data was recorded in a test tank. An ARIS Explorer~3000 imaging sonar and a GoPro Hero~8 camera are mounted
-together on an ARIS AR3 pan-tilt rotator, which hangs from a gantry crane (Figure~\ref{fig:uxo-setup}). The gantry
-moves the sensors in $x$, $y$ and $z$, and the rotator turns them. Each recording shows one target on a stand in the
-middle of the tank. The dataset has close to 100 recordings of three types of UXO (a 100\,lbs bomb, a 15\,cm mortar
-shell and a 20\,lbs incendiary bomb) and a test cylinder, with more than 74{,}000 frames in total~\cite{dahn2024uxo}.
-\todo{Confirm counts and tank dimensions in Dahn et al.\ (on disk: 94 recordings over 5 folders, incl.\ the bomb
-lying on the floor).}
+The data was recorded in a test tank. An ARIS Explorer~3000 imaging sonar and a GoPro Hero~8 camera are mounted together on an ARIS AR3 pan-tilt rotator, which hangs from a gantry crane (Figure~\ref{fig:uxo-setup}). The gantry moves the sensors in $x$, $y$ and $z$, and the rotator turns them. Each recording shows one target on a stand in the middle of the tank. The dataset has close to 100 recordings of three types of UXO (a 100\,lbs bomb, a 15\,cm mortar shell and a 20\,lbs incendiary bomb) and a test cylinder, with more than 74{,}000 frames in total~\cite{dahn2024uxo}.
 
 \begin{figure}[h!]
   \centering
@@ -94,34 +81,16 @@ lying on the floor).}
   \label{fig:uxo-setup}
 \end{figure}
 
-Each recording has four streams that share the same frame index: the raw sonar samples per beam, the sonar frames as
-fan images, the camera frames, and labels with the target class and a 2D bounding box. Two tables give the sonar
-metadata, including the rotator angles, and the gantry position for each frame. The dataset also includes the camera
-calibration, the fixed transformations between gantry, rotator, camera and sonar, and a photogrammetric 3D model of
-each target.
+Each recording has four streams that share the same frame index: the raw sonar samples per beam, the sonar frames as fan images, the camera frames, and labels with the target class and a 2D bounding box. Two tables give the sonar metadata, including the rotator angles, and the gantry position for each frame. The dataset also includes the camera calibration, the fixed transformations between gantry, rotator, camera and sonar, and a photogrammetric 3D model of each target.
 
-Three things are missing for our use. There are no camera poses, so we compute them from the gantry and the rotator
-(Section~\ref{sec:uxo-poses}). The target models are not metric and not placed in the tank
-(Section~\ref{sec:uxo-gt}). Finally, the water is clear. The tank has almost no particles in the water and the
-distances are short, so the images look almost as if they were taken in air. We therefore add turbidity synthetically
-(Section~\ref{sec:uxo-turbidity}).
+Three things are missing for our use. There are no camera poses, so we compute them from the gantry and the rotator (Section~\ref{sec:uxo-poses}). The target models are not metric and not placed in the tank (Section~\ref{sec:uxo-gt}). Finally, the water is clear. The tank has almost no particles in the water and the distances are short, so the images look almost as if they were taken in air. We therefore add turbidity synthetically (Section~\ref{sec:uxo-turbidity}).
 
 \subsection{Recording Used}
 \label{sec:uxo-recording}
 
-All UXO experiments use one recording, \texttt{20lbs\_incendiary/2023-09-21\_120653}. The gantry moves the sensors
-about 2\,m from left to right past the 20\,lbs incendiary bomb at a constant height. At the same time, the rotator pans
-the sensors by about $146^\circ$ to keep the target in view, with a fixed tilt of $-22^\circ$. The target is therefore
-seen from many directions, which is better for 3D reconstruction than a straight pass.
-% src: gantry.csv (x 0.17 to 2.20 m, z = -0.75 m), aris_frame_meta.csv (SonarPan 165.0 to 19.4 deg, SonarTilt -22),
-% notes.txt
-\todo{One sentence on why this recording and not others (e.g.\ the mortar flyby and the ellipse recording were
-excluded: sync mismatch, inconsistent poses). Decide how much goes here and how much in 4.1.}
+All UXO experiments use one recording, \texttt{20lbs\_incendiary/2023-09-21\_120653}. The gantry moves the sensors about 2\,m from left to right past the 20\,lbs incendiary bomb at a constant height. At the same time, the rotator pans the sensors by about $146^\circ$ to keep the target in view, with a fixed tilt of $-22^\circ$. The target is therefore seen from many directions, which is better for 3D reconstruction than a straight pass.
 
-The recording has 771 frames from each sensor, at about 14 frames per second. The gantry positions cover frames 163 to
-933. We use every third frame from 163 to 931, which gives 257 frame pairs over 54\,s. Table~\ref{tab:uxo-sensors}
-lists the sensor settings.
-% src: aris_frame_meta.csv (771 rows, mean frame interval 70.1 ms, FrameTime 163 to 931 = 53.9 s), gantry.csv rows
+The recording has 771 frames from each sensor, at about 14 frames per second. The gantry positions cover frames 163 to 933. We use every third frame from 163 to 931, which gives 257 frame pairs over 54\,s. Table~\ref{tab:uxo-sensors} lists the sensor settings.
 
 \begin{table}[t]
   \centering
@@ -134,19 +103,18 @@ lists the sensor settings.
            & Field of view (after undistortion) & $71^\circ \times 44^\circ$ \\
     \midrule
     Sonar  & Model & ARIS Explorer 3000 \\
-           & Frequency mode & high \todo{MHz value from the ARIS datasheet} \\
+           & Frequency mode & high \\
            & Beams & 128 \\
-           & Azimuth aperture & $30.3^\circ$ \\
-           & Elevation aperture & $15^\circ$ \cite{soundmetrics_aris3000} \\
+           & Azimuth aperture & $30^\circ$ \\
+           & Elevation aperture & $15^\circ$ \\
            & Range window & 0.70--2.01\,m \\
            & Samples per beam & 441 (3.0\,mm spacing) \\
            & Sound speed & 1491\,m/s \\
     \bottomrule
   \end{tabular}
-  % src: aris_frame_meta.csv (WindowStart 0.695, WindowLength 1.3155, 441 samples, FrequencyHiLow 1, sound speed),
-  % uxo.py SONAR_FOV_DEG (azimuth = 2 x outer beam edge), transforms.json fl_x
+
   \caption{Sensor settings of the UXO recording \texttt{20lbs\_incendiary/2023-09-21\_120653}, read from the
-           recording's metadata.}
+           recording's metadata and the device specification sheet \cite{soundmetrics_aris3000}.}
   \label{tab:uxo-sensors}
 \end{table}
 
@@ -154,97 +122,154 @@ lists the sensor settings.
 \label{sec:uxo-poses}
 
 \paragraph*{Undistortion.}
-The GoPro lens has strong distortion, but the 3DGS rasteriser assumes a pinhole camera
-(Equation~\ref{eq:pinhole}). The dataset gives calibrations for several GoPro modes. We use the \emph{wide}
-calibration with the OpenCV fisheye model, because it fits the labelled bounding boxes best when we project the target
-into the images. We undistort every image to a pinhole camera of $1920 \times 1080$ pixels with the principal point in
-the centre. The focal length, $f = 1353$ pixels, is the smallest one that leaves no empty border in the undistorted
-image. This gives a field of view of $71^\circ \times 44^\circ$.
+The GoPro lens has strong distortion, but the 3DGS rasteriser assumes a pinhole camera. The dataset gives calibrations for several GoPro modes, but does not say which one was used in the recordings. To find the right set of undistortion coefficients, we ran an experiment, undistorting using each of the models and then projecting the known world coordinates of the target onto the undistorted image. The dataset provides bounding boxes for each frame of where the taget is supposed to be. We then see which calibration yields the most precise projections.
+
+We use the \emph{wide} calibration with the OpenCV fisheye model, because it fits the labelled bounding boxes best when we project the target into the images. We undistort every image to a pinhole camera of $1920 \times 1080$ pixels with the principal point in the centre. The focal length, $f = 1353$ pixels, is the smallest one that leaves no empty border in the undistorted image. This gives a field of view of $71^\circ \times 44^\circ$.
 % src: export.py undistorter; transforms.json fl_x = 1353.07
 
-\paragraph*{Poses from the gantry.}
-The camera poses follow from a chain of transformations: the gantry position, the pan, tilt and roll of the rotator,
-and the fixed transformations from the rotator to the camera and the sonar. We implement this chain as in the example
-code of the dataset authors. The resulting poses are metric and in the frame of the tank.
+\paragraph*{Poses from the gantry.} The camera poses follow from a chain of transformations: the gantry position, the pan, tilt and roll of the rotator, and the fixed transformations from the rotator to the camera and the sonar. We implement this chain as in the example code of the dataset authors. The resulting poses are metric and in the frame of the tank.
 
-However, the gantry orientations are not accurate enough for 3DGS. They differ from the orientations found by
-Structure-from-Motion (below) by $4.8^\circ$ in the median and up to $7.4^\circ$. About $3^\circ$ of this is a constant
-pitch, which suggests that the calibrated mounting of the camera or of the whole rig is off. The rest changes with the
-pan angle. An error of $5^\circ$ moves the target by more than 100 pixels in the image. A camera-only model trained
-with the gantry poses was blurry even on the training views, with a test PSNR of 32.6\,dB against 39.7\,dB with the
-poses below.
-% src: transforms.json poses.gantry_vs_colmap_rotation_deg (median 4.82, max 7.45); 5 deg x 1353 px/rad = 118 px
-\todo{The PSNR values are from the 2026-11-11 runs (SH degree 3, old split of every 8th frame). Rerun with the final
-settings, or state the settings in a footnote.}
+However, the gantry orientations are not accurate enough for 3DGS. They differ from the orientations found by Structure-from-Motion (below) by $4.8^\circ$ in the median and up to $7.4^\circ$. About $3^\circ$ of this is a constant pitch, which suggests that the calibrated mounting of the camera or of the whole rig is off. The rest changes with the pan angle. An error of $5^\circ$ moves the target by more than 100 pixels in the image. A camera-only model trained with the gantry poses was blurry even on the training views, with a test PSNR of 32.6\,dB against 39.7\,dB with the poses below.
 
 \paragraph*{Poses from Structure-from-Motion.}
-We therefore estimate the camera poses with COLMAP~\cite{schoenberger2016sfm} from the 257 undistorted images, with the
-camera intrinsics held fixed. All 257 images are registered, with a mean reprojection error of about 1 pixel. A COLMAP
-reconstruction has an unknown scale, position and orientation. To move it into the metric tank frame, we fit a
-similarity transformation (scale, rotation and translation) from the COLMAP camera positions to the gantry camera
-positions with Umeyama's method~\cite{umeyama1991}. We use only the positions for this fit, because we assume the
-gantry positions are accurate, while its orientations are not. After the fit, the COLMAP and gantry positions differ
-by 2.5\,cm in the median and 6.3\,cm at most.
-% src: *_sfm/sparse/0/points3D.txt (mean error 1.01 px, 30,935 points); transforms.json poses.alignment_residual_m
+We therefore estimate the camera poses with COLMAP~\cite{schoenberger2016sfm} from the 257 undistorted images, with the camera intrinsics held fixed. All 257 images are registered, with a mean reprojection error of about 1 pixel. A COLMAP reconstruction has an unknown scale, position and orientation. To move it into the metric tank frame, we fit a similarity transformation (scale, rotation and translation) from the COLMAP camera positions to the gantry camera positions with Umeyama's method~\cite{umeyama1991}. We use only the positions for this fit, because we assume the gantry positions are accurate, while its orientations are not. After the fit, the COLMAP and gantry positions differ by 2.5\,cm in the median and 6.3\,cm at most.
 
-The final camera poses therefore take their orientation from COLMAP and their scale and frame from the gantry. The
-metric scale is needed because the sonar measures range in metres and the water model uses depth in metres
-(Section~\ref{sec:combined}).
-\todo{Possible limitation: the COLMAP floor is tilted by about $8$--$10^\circ$ relative to the camera path; whether the
-tank floor is actually sloped or the camera model is slightly off is unresolved.}
+The final camera poses therefore take their orientation from COLMAP and their scale and frame from the gantry. The metric scale is needed because the sonar measures range in metres and the water model uses depth in metres (Section~\ref{sec:combined}).
 
 \subsection{Ground-Truth Geometry}
 \label{sec:uxo-gt}
 
-The geometric evaluation (Section~\ref{sec:eval-geometric}) compares each model with a ground-truth surface of the
-target. The dataset includes a photogrammetric mesh of the 20\,lbs incendiary bomb, made with Agisoft Metashape. The
-mesh only gives the shape. Its units and coordinate frame are arbitrary, and the dataset gives the position of the
-target but not its orientation. We therefore place the mesh in the scene frame with a similarity transformation. To
-keep the ground truth independent of the methods we evaluate, the placement uses only the COLMAP poses, the COLMAP
-points and the camera images, and no trained 3DGS model. It has three steps:
+The geometric evaluation (Section~\ref{sec:eval-geometry}) compares each model with a ground-truth surface of the target. The dataset includes a photogrammetric mesh of the 20\,lbs incendiary bomb, made with Agisoft Metashape. The mesh only gives the shape. Its units and coordinate frame are arbitrary, and the dataset gives the position of the target but not its orientation. We therefore place the mesh in the scene frame with a similarity transformation. To keep the ground truth independent of the methods we evaluate, the placement uses only the COLMAP poses, the COLMAP points and the camera images, and no trained 3DGS model. It has three steps:
 
 \begin{enumerate}
-  \item We mark the centres of the two end faces of the casing by hand in five images and triangulate them with the
-        COLMAP poses. Their distance gives a casing length of 34.1\,cm. This fixes the scale and the long axis of the
-        mesh.
-  \item We align the orange COLMAP points on the casing to the mesh with rigid ICP~\cite{besl1992icp}. This only gives
-        a starting rotation. The cameras see only the upper half of the casing, so the points do not fix the rotation
-        around the long axis.
-  \item We refine the rotation and translation by maximising the intersection over union (IoU) between the projected
-        mesh and the casing in 26 images (every tenth image). The casing is segmented with
-        GrabCut~\cite{rother2004grabcut}. 26 other images are held out for checking.
+  \item We mark the centres of the two end faces of the casing by hand in five images and triangulate them with the COLMAP poses. Their distance gives a casing length of 34.1\,cm. This fixes the scale and the long axis of the mesh.
+  \item We align the orange COLMAP points on the casing to the mesh with rigid ICP~\cite{besl1992icp}. This only gives a starting rotation. The cameras see only the upper half of the casing, so the points do not fix the rotation around the long axis.
+  \item We refine the rotation and translation by maximising the intersection over union (IoU) between the projected mesh and the casing in 26 images (every tenth image). The casing is segmented with GrabCut~\cite{rother2004grabcut}. 26 other images are held out for checking.
 \end{enumerate}
 
-The placed mesh has an IoU of 0.868 on the held-out images and 0.869 on the images used for the fit. The COLMAP casing
-points are 3.2\,mm from the mesh surface in the median.
-% src: uxo_gt.py module docstring (fit of 2026-12-01)
+The placed mesh has an IoU of 0.868 on the held-out images and 0.869 on the images used for the fit. The COLMAP casing points are 3.2 mm from the mesh surface in the median.
 
-The ground truth has two limitations. First, the scale is uncertain by about 5\,\%. The silhouettes alone fit best
-with a 32.3\,cm long mesh, while the landmarks and the COLMAP points agree with 34.1\,cm. We use 34.1\,cm. Second, the
-mesh inherits the errors of the COLMAP poses and their alignment to the gantry. Differences of a few millimetres
-between methods should therefore be interpreted with care.
-\todo{Figure: mesh overlaid on a held-out image (uxo\_gt.py view / overlay), so the reader can judge the fit.}
-\todo{Mention the rejected first attempt (ICP with free scale converged to 31--46\,cm with few-mm residuals)? It shows
-why a small point residual does not prove the scale. Possibly Appendix.}
+The ground truth has two limitations. First, the scale is uncertain by about 5\%. The silhouettes alone fit best with a 32.3 cm long mesh, while the landmarks and the COLMAP points agree with 34.1 cm. We use 34.1 cm. Second, the mesh inherits the errors of the COLMAP poses and their alignment to the gantry. Differences of a few millimetres between methods should therefore be interpreted with care.
+
 
 \subsection{Sonar Poses and Synchronisation}
 \label{sec:uxo-sonar-poses}
-\todo{Camera-to-sonar transform, boresight correction $-3.44$\,cm, FrameTime matching and its jitter.}
 
 \subsection{Sonar Preprocessing}
 \label{sec:uxo-sonar-prep}
-\todo{Raw samples to pinhole columns, MAD cleaning, column normalisation.}
 
 \subsection{Synthetic Turbidity}
 \label{sec:uxo-turbidity}
-\todo{Image formation model with GT-mesh + tank range; T1/T3/T5.}
 
 \section{Sonar-MASt3R Dataset}
 \label{sec:data-mast3r}
 
+The Sonar-MASt3R dataset is created and used by Phung and Camilli in the publication with the same title~\cite{phung2026sonarmast3rrealtimeoptiacousticfusion}. It is a tank dataset with two repeated trajectories under increasing levels of turbidity. We use it as a supporting dataset, because it is the only candidate with real turbidity at several levels. It has no ground-truth geometry, so we use it only for the photometric evaluation.
+
+\subsection{Recording Setup}
+\label{sec:mast3r-setup}
+
+A camera and an Oculus M3000d imaging sonar are mounted on the wrist of a Kraft robot arm with seven joints~\cite{phung2026sonarmast3rrealtimeoptiacousticfusion}. The sonar looks forward, and the camera is tilted about $30^\circ$ downwards from the sonar. The arm moves the sensors along a fixed trajectory, and the same trajectory is repeated at each turbidity level. The dataset has 16 recordings as ROS bags: two trajectories, each recorded at eight levels. The first trajectory (about 112\,s) passes a crate and a mug on gravel. The second (about 210\,s) is a close-up of a hanging cinder block. We use the first trajectory at all eight levels. Table~\ref{tab:mast3r-sensors} lists the sensor settings.
+% src: bags in /data/datasets/sonar-mast3r/bagfiles, classified 2026-11-25 from joint states and frames:
+% odd bags = trajectory 1, even = trajectory 2; camera-sonar angle 29.9 deg from /dwe_tf and /oculus_tf
+\todo{Check in the paper: how the turbidity was made, and which bag is which level. We order the levels by image
+contrast (RMS contrast falls from 38 to 22 over the odd bags), the paper names them A--H.}
+
+\begin{table}[t]
+  \centering
+  \begin{tabular}{lll}
+    \toprule
+    & Setting & Value \\
+    \midrule
+    Camera & Model & DWE \todo{model} \\
+           & Resolution & $1600 \times 1200$ \\
+           & Frame rate & 5\,Hz \\
+           & Field of view (after rectification) & $66^\circ \times 52^\circ$ \\
+    \midrule
+    Sonar  & Model & Oculus M3000d \\
+           & Frequency & 1.2\,MHz \\
+           & Beams & 512 \\
+           & Azimuth aperture & $130^\circ$ \\
+           & Elevation aperture & $20^\circ$ \\
+           & Maximum range & 2\,m \\
+           & Frame rate & 10\,Hz \\
+    \bottomrule
+  \end{tabular}
+  % src: rates and resolution from the bags (/dwe_cam/image_raw 559 frames, sonar image 1119 frames in 111.9 s);
+  % paper says camera 10 FPS, the bag has 5 Hz. Sonar settings: paper Sec. IV ("MT3000d") and Blueprint spec sheet.
+  % FOV: rectified pinhole f = 1227.8 px.
+  \caption{Sensor settings of the Sonar-MASt3R recordings~\cite{phung2026sonarmast3rrealtimeoptiacousticfusion}.}
+  \label{tab:mast3r-sensors}
+\end{table}
+
+\subsection{Camera Images and Poses}
+\label{sec:mast3r-poses}
+
+We rectify the camera images with the calibration in the dataset to a pinhole camera with $f = 1227.8$ pixels and the principal point in the centre. The dataset gives the pose of each link of the arm from forward kinematics, including the camera and the sonar. These poses are metric, but like the UXO gantry poses they are not accurate enough for 3DGS. Compared with COLMAP, the camera positions differ by 2.1\,cm and the orientations by $4.5^\circ$ in the median. Most of the position error comes from timing: the error grows with the speed of the arm. When we shift the poses by 185\,ms, which means the images are about one frame older than their timestamps, the difference falls to 0.4\,cm and $2.1^\circ$.
+% src: dataset1, 537/559 registered, 0.93 px; corr(position error, speed) = 0.97; sonar latency 110 ms from the
+% sharpness of the accumulated sonar returns (broad peak, 100--125 ms)
+
+At the first level, we therefore compute the camera poses with COLMAP and align them to the shifted arm poses with a similarity transformation, as for UXO (Section~\ref{sec:uxo-poses}). The sonar pose at each sonar timestamp is the camera pose at that time combined with the fixed camera-to-sonar transformation from the arm.
+
+At higher levels, COLMAP registers fewer images because of the turbidity. However, the arm follows the same joint path at every level, and its pose error repeats with the joint angles. We therefore take the arm pose at each level and correct it with the COLMAP correction found at the same joint angles in the first level. On the levels where COLMAP still works, this agrees with a direct registration to within 0.2\,cm and $0.2^\circ$ in the median. Frames where the joint angles are more than $1^\circ$ from the first-level path are dropped. This leaves 532 to 576 frames per level.
+% src: level 2 (dataset3) 0.16 cm / 0.21 deg vs registration into the dataset1 model; levels 3 and 4: 0.16-0.18 cm,
+% 0.19-0.25 deg; prepared/sonar_mast3r/dataset{1_colmap,3,5,7,9,11,13,15}_transfer: 534, 539, 532, 537, 542, 576,
+% 536, 538 frames. Levels 5-8 not checked against COLMAP.
+
+\subsection{Sonar Images}
+\label{sec:mast3r-sonar}
+
+The bags do not contain the raw sonar data. The sonar is only stored as the image drawn by the sonar viewer, a fan of $722 \times 398$ pixels in which a grey value is shown in a blue tint. Z-Splat needs the polar image, with range along the rows and bearing along the columns. We therefore measure the fan geometry in the images and resample each fan back to a polar image of 398 ranges and 256 bearings. The 2\,m range spans the 398 pixel rows, so each range bin is 5\,mm, twice the native 2.5\,mm. We recover the grey value as the mean of the red and green channels. This value is the displayed brightness after the viewer's gain and display curve, so it increases with echo strength but is not proportional to it.
+% src: sonar_mast3r.py: apex (360.4, 397.8) px, edges +-65.4 deg, radius 397.5 px; round trip fan-polar-fan
+% 2.5 grey levels mean error
+
+The bearings in the fan image are mirrored relative to the sonar pose from the arm. We found this by placing the sonar returns of all frames in the tank frame. With mirrored bearings they form a sharper ring at the tank wall than without.
+% src: check of 2026-11-13 (dataset1, not written down in export.py): ring at 2.23 m, densest 2 % of cells hold
+% 21.3 % of the mass mirrored vs 15.5 % not mirrored
+\todo{Is the tank diameter in the paper? The ring radius is 2.23 m.}
+
+The dataset has two limitations. There is no ground-truth geometry, and the sonar images have passed through the viewer and a resampling step, so they are smoother and less exact than raw sonar data.
+
 \section{Chepstow dataset}
 
 \section{Common Scene Format}
+\label{sec:data-format}
+
+The datasets store their data in different ways: UXO as image files and tables, Sonar-MASt3R as ROS bags. We export each recording once to a common scene format, so that all methods read the same data with the same code. A scene contains the camera images, the sonar images, a file with the poses and the sensor geometry, and a point cloud for initialisation. Table~\ref{tab:scene-format} compares the scenes of the two datasets.
+
+\paragraph{Frames.} A frame is one camera image and one sonar image with their poses. In UXO, the camera and the sonar share the frame index, so they pair directly. In Sonar-MASt3R, each camera image gets the sonar image closest in time, after both are corrected for their latency (Section~\ref{sec:mast3r-poses}).
+
+\paragraph{Camera.} The images are undistorted to a pinhole camera with the principal point in the image centre, because the 3DGS rasteriser assumes a centred principal point. The pose file follows the format of nerfstudio~\cite{nerfstudio}, so the camera part of a scene can also be read by other 3DGS and NeRF code without changes. Each camera pose is a camera-to-world transformation with the OpenGL camera axes ($x$ right, $y$ up, $z$ backward).
+
+\paragraph{Sonar.} The sonar images are stored as polar images as recorded, with range along the rows and bearing along the columns. Row 0 is the closest range and column 0 the leftmost beam. The pose file gives the range of each row and the bearing of each column, and the horizontal and vertical aperture. Each sonar pose is a sonar-to-world transformation with the axes $x$ right, $y$ down and $z$ forward along the boresight. A point $(x, y, z)$ in the sonar frame then has the bearing $\operatorname{atan2}(x, z)$, positive to the right, and the elevation $\operatorname{atan2}(-y, \sqrt{x^2 + z^2})$, positive up. The sonar images are not cleaned during export. Cleaning is done when the scene is loaded, so the same scene can be trained with and without it (Section~\ref{sec:uxo-sonar-prep}).
+
+\paragraph{World frame.} Each dataset keeps its own world frame: the gantry frame for UXO and the base of the robot arm for Sonar-MASt3R. Both have $z$ up. All poses are in metres, and the scenes are not rescaled or recentred, so distances in a reconstruction can be compared directly with the ground truth and the sonar ranges.
+
+\paragraph{Split and initialisation.} Every tenth frame (frames 9, 19, 29, \dots) is a test view, as in the 90/10 split of nerfstudio. Only the camera image of a test frame is held out; all sonar images are used for training. All methods start from the same 100\,000 random points in a box around the scene, with a fixed seed. We do not start from the COLMAP points or the sonar returns, so that no method gets a prior from one of the sensors. For UXO the box is a cube of $\pm 1.3$\,m around the target.
+
+\begin{table}[t]
+  \centering
+  \begin{tabular}{lll}
+    \toprule
+    & UXO & Sonar-MASt3R \\
+    \midrule
+    Frames per scene & 257 & 532--576 \\
+    Camera image & $1920 \times 1080$ & $1600 \times 1200$ \\
+    Sonar image (ranges $\times$ bearings) & $441 \times 128$ & $398 \times 256$ \\
+    Range window & 0.70--2.01\,m & 0--2.0\,m \\
+    Range bin & 3.0\,mm & 5.0\,mm \\
+    Aperture (horizontal $\times$ vertical) & $30^\circ \times 15^\circ$ & $130^\circ \times 20^\circ$ \\
+    Frame pairing & shared frame index & closest sonar time \\
+    World frame & gantry, $z$ up & arm base, $z$ up \\
+    \bottomrule
+  \end{tabular}
+  % src: prepared/uxo/20lbs_incendiary_2023-09-21_120653_colmap_sonarcal/transforms.json and
+  % prepared/sonar_mast3r/dataset*_{colmap,transfer}/transforms.json; layout: export.py module docstring;
+  % split, start points and cleaning: underwater-splatting scene/sonar_camera_reader.py (LLFFHOLD = 10,
+  % N_RANDOM_POINTS = 100000 in "init_bounds", seed 0; Sonar-MASt3R box [-0.45,-1.15,-0.45]..[1.75,1.05,0.5] m)
+  \caption{The exported scenes of the two datasets.}
+  \label{tab:scene-format}
+\end{table}
 
 
 

@@ -3,7 +3,6 @@
 
 Table \ref{tab:related-methods} contains an overview of methods that are relevant to Gaussian Splatting camera-sonar fusion based underwater 3D reconstruction. The following subsections briefly summarize key litterature.
 
-\todo{Fill in method table}
 \begin{table}[h!]
     \centering
     \small
@@ -47,28 +46,11 @@ Table \ref{tab:related-methods} contains an overview of methods that are relevan
 
 \textit{Z-Axis Gaussian Splatting for Camera-Sonar Fusion}.
 
-Qu et al.~\cite{qu2024z} extend 3D Gaussian Splatting (3DGS) to camera--sonar fusion.
-Their motivation is the \emph{missing cone} problem: when a scene is observed from only
-a narrow range of viewpoints, as is common underwater, camera images provide little
-information about structure along the depth axis, so 3DGS tends to misplace Gaussians
-in depth. Sonar measures range directly via acoustic time of flight and therefore
-provides complementary information along exactly this axis.
+Qu et al.~\cite{qu2024z} extend 3D Gaussian Splatting (3DGS) to camera--sonar fusion. Their motivation is the \emph{missing cone} problem: when a scene is observed from only a narrow range of viewpoints, as is common underwater, camera images provide little information about structure along the depth axis, so 3DGS tends to misplace Gaussians in depth. Sonar measures range directly via acoustic time of flight and therefore provides complementary information along exactly this axis.
 
-To exploit this, Z-Splat adds a second rendering path alongside the standard one.
-Where 3DGS splats Gaussians onto the image plane to produce RGB images, Z-Splat also
-splats the same Gaussians along the depth axis to produce a simulated sonar measurement:
-a 1D range histogram for a single-beam echosounder, or a 2D range--azimuth image for a
-forward-looking sonar (FLS). Both renderers share the Gaussians' opacity and
-transmittance, so occlusion is handled consistently across modalities. The model is
-optimised with a weighted sum of a photometric loss on the camera images and a loss on
-the sonar measurements.
+To exploit this, Z-Splat adds a second rendering path alongside the standard one. Where 3DGS splats Gaussians onto the image plane to produce RGB images, Z-Splat also splats the same Gaussians along the depth axis to produce a simulated sonar measurement: a 1D range histogram for a single-beam echosounder, or a 2D range--azimuth image for a forward-looking sonar (FLS). Both renderers share the Gaussians' opacity and transmittance, so occlusion is handled consistently across modalities. The model is optimised with a weighted sum of a photometric loss on the camera images and a loss on the sonar measurements.
 
-Fusion improves both novel-view synthesis and geometric accuracy over RGB-only 3DGS,
-with the largest gains at small baselines. However, most experiments use sonar data
-simulated from depth maps, and the only real underwater experiment evaluates geometry
-alone. Z-Splat does not model light attenuation or backscatter in the water, and it
-assumes a simplified acoustic model with uniform reflectivity, which limits its
-applicability in turbid underwater scenes.
+Fusion improves both novel-view synthesis and geometric accuracy over RGB-only 3DGS, with the largest gains at small baselines. However, most experiments use sonar data simulated from depth maps, and the only real underwater experiment evaluates geometry alone. Z-Splat does not model light attenuation or backscatter in the water, and it assumes a simplified acoustic model with uniform reflectivity, which limits its applicability in turbid underwater scenes.
 
 
 \subsection{Aqua-Splat}
@@ -77,25 +59,9 @@ applicability in turbid underwater scenes.
 
 Published in November 2025, this is more recent that Z-Splat and also does exactly opti-acoustic fusion for 3DGS. The source-code is not yet publicly available.
 
-Ling et al.~\cite{ling2025aquasplat} build directly on Z-Splat, arguing that its sonar rendering does not respect the acquisition geometry of a forward-looking sonar (FLS). An FLS cannot resolve elevation: all reflectors at the same range and azimuth return their echoes simultaneously and map to the same pixel, so each pixel integrates the scene along an elevation \emph{arc}. Z-Splat instead collapses the elevation dimension along a straight line in the camera frame, which mixes returns from different ranges. Aqua-Splat corrects this by transforming the Gaussians into the sonar's own polar coordinate system (range, azimuth,
-elevation), using a local affine approximation of this non-linear transform.
-In these coordinates each elevation arc becomes a straight line, so the sonar
-image is obtained by summing along the elevation axis, while accounting for
-occlusion along range and the weakening of echoes with distance.
-The same Gaussians are rendered to RGB images with standard 3DGS, and the
-model is optimised with a weighted sum of photometric and acoustic $L_1$ losses.
-In addition, the authors propose a sonar-guided densification strategy that clones and
-splits Gaussians based on sonar-image gradients in polar coordinates, compensating for
-the sparse SfM initialisation and blurry gradients of underwater images. Their sonar
-renderer runs at a speed comparable to camera rendering, far faster than NeRF-based
-sonar methods.
+Ling et al.~\cite{ling2025aquasplat} build directly on Z-Splat, arguing that its sonar rendering does not respect the acquisition geometry of a forward-looking sonar (FLS). An FLS cannot resolve elevation: all reflectors at the same range and azimuth return their echoes simultaneously and map to the same pixel, so each pixel integrates the scene along an elevation \emph{arc}. Z-Splat instead collapses the elevation dimension along a straight line in the camera frame, which mixes returns from different ranges. Aqua-Splat corrects this by transforming the Gaussians into the sonar's own polar coordinate system (range, azimuth, elevation), using a local affine approximation of this non-linear transform. In these coordinates each elevation arc becomes a straight line, so the sonar image is obtained by summing along the elevation axis, while accounting for occlusion along range and the weakening of echoes with distance. The same Gaussians are rendered to RGB images with standard 3DGS, and the model is optimised with a weighted sum of photometric and acoustic $L_1$ losses. In addition, the authors propose a sonar-guided densification strategy that clones and splits Gaussians based on sonar-image gradients in polar coordinates, compensating for the sparse SfM initialisation and blurry gradients of underwater images. Their sonar renderer runs at a speed comparable to camera rendering, far faster than NeRF-based sonar methods.
 
-Experiments on simulated (HoloOcean) and lab-pool data show improved geometry and
-novel-view synthesis over 3DGS and, in most cases, Z-Splat. However, like Z-Splat,
-Aqua-Splat renders camera images without modelling attenuation or backscatter, and
-its real-world evaluation is limited to a single scene in clear water with poses
-supplied by an underwater motion-capture system. Its applicability to turbid natural
-waters, which the authors identify as future work, therefore remains untested.
+Experiments on simulated (HoloOcean) and lab-pool data show improved geometry and novel-view synthesis over 3DGS and, in most cases, Z-Splat. However, like Z-Splat, Aqua-Splat renders camera images without modelling attenuation or backscatter, and its real-world evaluation is limited to a single scene in clear water with poses supplied by an underwater motion-capture system. Its applicability to turbid natural waters, which the authors identify as future work, therefore remains untested.
 
 
 \section{Other Camera-Sonar Reconstruction Methods}
@@ -109,95 +75,6 @@ waters, which the authors identify as future work, therefore remains untested.
 
 Sparse Sonar-Guided Depth Regularization for Underwater Gaussian Splatting SLAM \cite{s26154713-SonarReg}.
 
-Notably, SonarReg-GS SLAM is evaluated on the same UXO dataset~\cite{dahn2024uxo}
-used in this thesis. Its objective, however, differs from ours: as a SLAM system,
-it aims for accurate camera tracking and a consistent online map, rather than
-offline reconstruction of accurate scene geometry or novel-view synthesis.
+Notably, SonarReg-GS SLAM is evaluated on the same UXO dataset~\cite{dahn2024uxo} used in this thesis. Its objective, however, differs from ours: as a SLAM system, it aims for accurate camera tracking and a consistent online map, rather than offline reconstruction of accurate scene geometry or novel-view synthesis.
 
-Yang et al.~\cite{s26154713-SonarReg} use sonar in a different way. Instead of
-rendering sonar images from the Gaussians, they use sonar measurements to correct
-the scale of a depth map predicted from a single camera image by a neural network,
-which is then used in a Gaussian splatting SLAM system. First, objects of interest
-are segmented in the camera image. For pixels on the edge of each object, the
-left--right angle relative to the camera is used to find the sonar beam pointing
-in the same direction, assuming that camera and sonar are mounted together and
-face the same way. The distance to the strongest echo along that beam gives a
-real-world distance measurement for the object. Comparing these sonar distances
-with the predicted depths gives a single correction factor per object, which is
-used to rescale the predicted depth within that object. The corrected depth map
-then guides both the estimation of the camera trajectory and the placement and
-optimisation of the Gaussians, together with an image loss that gives extra
-weight to the object regions.
-
-\section{Relevant Datasets}
-
-Similarly, many public datasets suitable for underwater 3D reconstruction methods exist. Some include only camera images and some have also have FLS images for camera-sonar fusion. Some are recorded in tank environments, typically with a robot arm and fixed trajectories showing various objects. Others are from underwater drones in real-world underwater environments, showing shipwrecks, infrastructure or coral reefs. Some are recorded in turbid waters or even with varying turbidity levels. There also exists some synthetic datasets. This section contains brief descriptions and characteristics of key datasets, not all of which are used in this thesis. Table~\ref{tab:related-datasets} shows a summary of all relevant datasets that we have found.
-
-
-\begin{table}[h!]
-    \centering
-    \small
-    \makebox[\textwidth][c]{%
-    \begin{tabularx}{\dimexpr\paperwidth-3cm\relax}{@{} l l c c X @{}}
-        \toprule
-        Dataset & Modality & Test Tank & UW & Notes \\
-        \midrule
-
-        \bottomrule
-    \end{tabularx}%
-    }
-    \caption{Overview of datasets relevant to underwater 3D reconstruction.}
-    \label{tab:related-datasets}
-\end{table}
-
-\subsection{UXO Dataset}
-
-\begin{itemize}
-\item\href{https://zenodo.org/records/13778485}{Public dataset}
-\item\href{https://github.com/dfki-ric/uxo-dataset2024}{GitHub page}
-\end{itemize}
-
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.7\linewidth]{figs/uxo_teaser.png}
-    \caption{Dataset overview \cite{dahn2024uxo}.}
-    \label{fig:uxo_teaser}
-\end{figure}
-
-The UXO dataset \cite{dahn2024uxo} provides multi-modal synchronized data for optical and acoustic sensing of UXO underwater. \textbf{Unexploded ordnance (UXO)} are munition objects left behind in the ocean. The dataset seeks to provide representative data for training AUVs in better recognizing UXOs.
-
-The data was captured using an ARIS Explorer 3000 imaging sonar together with a GoPro Hero 8 camera, mounted on a custom-built gantry crane that allowed both sensors to be moved along controlled, repeatable trajectories in a test basin. Close to 100 trajectories and over 74,000 frames were recorded across three distinct types of UXO in this controlled environment.
-
-Additionally the dataset includes UXO ground truths in the form of photogrammetric 3D models and sensor position data with respect to the targets.
-
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.6\linewidth]{figs/uxo_setup.png}
-    \caption{Recording setup used to capture the UXO dataset \cite{dahn2024uxo}.}
-    \label{fig:uxo_setup}
-\end{figure}
-
-Structurally, the dataset is organized as one directory per recorded trajectory, named by its capture timestamp, with each directory holding four frame-aligned data streams alongside trajectory-level metadata. The \texttt{aris\_raw} and \texttt{aris\_polar} subdirectories contain the raw beam-sample and polar-projected sonar frames respectively, the \texttt{gopro} subdirectory contains the synchronized optical frames, and the \texttt{labels} subdirectory contains per-frame JSON files giving the target class and a 2D bounding box; all four streams share a common zero-padded frame index. Two CSV files, \texttt{aris\_frame\_meta.csv} and \texttt{gantry.csv}, record per-frame sonar telemetry (pose, gain, GPS and timing fields) and the gantry's $(x,y,z)$ position relative to the target, while \texttt{aris\_file\_meta.yaml} and \texttt{notes.txt} capture session-level sonar configuration and a free-text description of the trajectory geometry and target.
-
- \subsection{Opti-Acoustic Scene Reconstruction in Highly Turbid Underwater Environments Dataset}
-
-\begin{itemize}
-\item\href{https://drive.google.com/drive/folders/1P7bbY_ikMIOyv38ZTB3Xp3M5JepqIdYG?usp=sharing}{Dataset folder (Google Drive)}
-\item\href{https://github.com/ivanacollg/sonar_camera_reconstruction/tree/ROS2}{GitHub}
-\end{itemize}
-
-\begin{figure}[htbp]
-    \centering
-    \includegraphics[width=0.7\linewidth]{figs/opti-acoustic-sample.png}
-    \caption{Method and data overview \cite{collado2025optiacoustic}.}
-    \label{fig:optiacoustic_example}
-\end{figure}
-
-Collado-Gonzalez et al. \cite{collado2025optiacoustic} propose a real-time opti-acoustic scene reconstruction method aimed specifically at highly turbid underwater environments. Unlike learned or differentiable scene representations (like 3DGS), the method is a classical, geometry-based pipeline that requires no training and can reconstruct a scene from a single sensor pose.
-
-The dataset accompanying \cite{collado2025optiacoustic} contains the synchronized sonar and camera recordings used to evaluate the method. It is organized into four scenario folders corresponding to the environments tested in the paper: \texttt{tank\_piers}, \texttt{tank\_sea\_wall}, \texttt{marina\_pier}, and \texttt{marina\_sea\_wall}. The two tank scenarios additionally include recordings with emulated turbidity, corresponding to Jerlov water types 5C, 7C, and 9C, along with the original clear-water recordings.
-
-Each scenario folder provides the raw sensor recordings as ROS1 bag files, together with a converted ROS2 version. The tank scenarios also include STL files of the ground-truth structures (piers and a corrugated sea wall), which were used to compute reconstruction error in the paper. Sensor data recorded per sequence includes compressed camera images, imaging sonar pings, and robot odometry estimated by integrating IMU, fiber-optic gyroscope, and Doppler velocity log measurements.
-
-\subsection{Sonar-MASt3R Dataset}
-
+Yang et al.~\cite{s26154713-SonarReg} use sonar in a different way. Instead of rendering sonar images from the Gaussians, they use sonar measurements to correct the scale of a depth map predicted from a single camera image by a neural network, which is then used in a Gaussian splatting SLAM system. First, objects of interest are segmented in the camera image. For pixels on the edge of each object, the left--right angle relative to the camera is used to find the sonar beam pointing in the same direction, assuming that camera and sonar are mounted together and face the same way. The distance to the strongest echo along that beam gives a real-world distance measurement for the object. Comparing these sonar distances with the predicted depths gives a single correction factor per object, which is used to rescale the predicted depth within that object. The corrected depth map then guides both the estimation of the camera trajectory and the placement and optimisation of the Gaussians, together with an image loss that gives extra weight to the object regions.

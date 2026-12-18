@@ -1,4 +1,59 @@
 \chapter{Results}
 \label{ch:results}
 
-\todo{Effect of the sonar gradient corrections (Section~\ref{sec:combined}, Appendix~\ref{app:sonar-gradients}): PSNR series 31.69, 34.21, 38.10, 38.75 vs camera only 39.67. These are SH3 runs; do not mix with SH0.}
+\section{Validation Experiments}
+\label{sec:res-validation}
+
+\subsection{SeaSplat Port}
+\label{sec:res-seasplat}
+\todo{Table: our port vs the numbers reported by SeaSplat on Panama (PSNR, SSIM, LPIPS), 3 test views. Note whether
+metrics are computed in memory or from 8-bit images.}
+
+\subsection{Sonar Gradient Corrections}
+\label{sec:res-gradients}
+\todo{Table: test PSNR as each correction is added. Camera-only 39.67; original Z-Splat 31.69; gradient fixes 34.21;
+T$\cdot\alpha$ weighting 38.10; sonar range correction 38.75. Paired difference to camera-only: $-0.92$\,dB
+[$-1.27$, $-0.55$]. SH\,3 runs, do not mix with the SH\,0 numbers below.}
+% src: method repo docs/zsplat_sonar_gradients.md, docs/uxo_turbidity_results.md
+
+\section{Turbidity Study}
+\label{sec:res-turbidity}
+
+\subsection{Photometric Results}
+\label{sec:res-photometric}
+\todo{Table: PSNR, SSIM, LPIPS for the four configurations at clear, T1, T3, T5. Add paired difference Z-Splat minus
+camera-only (clear $-1.32$\,dB, T1 $-2.79$\,dB [$-3.15$, $-2.39$]). State that PSNR rises with turbidity.}
+% src: method repo docs/uxo_turbidity_results.md, table "Results"
+
+\subsection{Restoration}
+\label{sec:res-restoration}
+\todo{Table: target PSNR of $\hat J$ (SeaSplat, combined) and of the normal render (camera-only) against the clear
+images, per level. SSIM and LPIPS on the target box still to be computed.}
+% src: method repo docs/uxo_turbidity_results.md, "C: restoration"
+
+\subsection{Geometric Results}
+\label{sec:res-geometric}
+\todo{Table: median depth error, Chamfer distance and F-score at 5\,mm per configuration and level. Mark runs with no
+usable surface.}
+% src: method repo docs/uxo_turbidity_results.md, table "Results"
+
+\subsection{Qualitative Results}
+\label{sec:res-qualitative}
+\todo{Figure: renders and depth-error maps of one test view, configurations $\times$ levels
+(output/figures/uxo\_turbidity\_compare\_*.png). Figure: opaque Gaussians 0.24--0.35\,m in front of the cameras at T3
+and T5.}
+
+\section{Pruning Near the Cameras}
+\label{sec:res-near-prune}
+\todo{Table: T3 with and without pruning, four configurations. Z-Splat over three seeds.}
+\todo{The runs that located the cause (sonar weight 0, prune radius 0.3 and 0.4\,m, long schedule without sonar) and
+the sonar histogram comparison are not described in Section~\ref{sec:exp-near-prune}. Add them there first if they
+are reported here.}
+% src: method repo docs/uxo_turbidity_results.md, "B: --near_prune 0.5" and "Z-Splat + near-prune collapse"
+
+\section{Real Turbidity: Sonar-MASt3R}
+\label{sec:res-mast3r}
+\todo{Table or plot: PSNR, SSIM, LPIPS for camera-only and Z-Splat at the eight turbidity levels, with the paired
+difference per level. Use the gradfix\_T\_dcam runs.}
+
+% Placeholder: results of the new sonar loss, if that experiment is run.

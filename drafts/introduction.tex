@@ -18,14 +18,14 @@ Several recent works build on the first direction and incorporate physics-based 
 Because sonar is unaffected by turbidity, several works incorporate it into 3DGS to improve underwater reconstruction \cite{qu2024z, ling2025aquasplat}. These methods render both RGB and sonar images and optimise the Gaussians against ground-truth images of both modalities, using a combined photometric loss. Sonar also provides a direct measurement of range. Without it, reconstruction from cameras alone lacks information along the depth axis, a limitation known as the missing cone problem \cite{qu2024z}. As with the physics-based methods, however, camera-sonar fusion methods have not yet been evaluated in turbid environments.
 
 \section{Research Questions}
-\label{sec:rq}
+\label{sec:research-questions}
 
 This reveals a research gap: it is not known how either approach degrades as turbidity increases, and no existing method combines the two. The overarching aim of this thesis is therefore to investigate whether combining a physics-based underwater image formation model with forward-looking sonar (FLS) supervision improves 3DGS reconstruction in turbid water, and how the contribution of each component changes as visibility decreases. To this end, we address the following research questions:
 
 
 
 \begin{itemize}
-    \item RQ1: \textit{How does turbidity affect existing methods?} How does the geometric accuracy of camera-only 3DGS, 3DGS with a water model (SeaSplat) and camera-sonar 3DGS (Z-Splat) change as turbidity increases from clear water to Jerlov 9C, measured against ground-truth geometry?
+    \item RQ1: \textit{How does turbidity affect existing methods?} How do the geometry and appearance of camera-only 3DGS, 3DGS with a water model (SeaSplat) and camera-sonar 3DGS (Z-Splat) change with increasing turbidity.
     \item RQ2: \textit{Does the combination help?} Does a 3DGS model that combines the water model with sonar supervision give lower geometric error than either part alone, under turbid conditions?
     \item RQ3: \textit{Where does each part help?}
     How much do the water model and the sonar each contribute to geometric accuracy and to how the scene looks from new viewpoints, as turbidity increases?
