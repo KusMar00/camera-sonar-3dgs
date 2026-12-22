@@ -7,6 +7,10 @@
                  points; test PSNR 32.60 vs 39.73 dB). One training and one test view, cropped to the target. Shows
                  why the thesis uses COLMAP poses: with the gantry poses even the training views are blurred.
 3. turbidity:    the same camera image at clear, T1, T3 and T5 (uxo_turbidity.py scenes), full frame.
+4. opening:      opening figure of the Introduction: one camera image in clear water and at T5, and the sonar image of
+                 the same frame as a fan (bearing across, range up, sonar at the bottom). The sonar image is the
+                 recorded one; only the camera images get synthetic turbidity, so the sonar panel is the same at
+                 every level.
 
 Writes PDFs to the Overleaf repo's figs/ (~/Dev/thesis/Thesis/figs). Outline colour: Okabe-Ito yellow, which stands
 out against both the rust casing and the teal water.
@@ -107,6 +111,32 @@ def turbidity(out, k=119):
     print("wrote", out / "uxo_turbidity_levels.pdf")
 
 
+def opening(out, k=119):
+    meta = json.load(open(SCENE / "transforms.json"))
+    fr, son = meta["frames"][k], meta["sonar"]
+    fig, axes = plt.subplots(1, 3, figsize=(6.3, 1.75), layout="constrained", width_ratios=[1.78, 1.78, 1])
+    for ax, level, title in zip(axes, ("", "_T5"), ("Camera, clear water", "Camera, turbid water (T5)")):
+        ax.imshow(rgb(SCENE.parent / (SCENE.name + level) / fr["file_path"]))
+        ax.set_title(title, fontsize=8)
+        ax.axis("off")
+    # polar (range rows, bearing columns) -> fan in metres: x = r sin(b) across, y = r cos(b) forward
+    polar = np.load(SCENE / fr["sonar_file_path"]).astype(float)
+    r, b = np.asarray(son["ranges"]), np.asarray(son["bearings"])
+    R, B = np.meshgrid(r, b, indexing="ij")
+    ax = axes[2]
+    ax.pcolormesh(R * np.sin(B), R * np.cos(B), polar, cmap="gray", vmin=0, vmax=np.percentile(polar, 99.9),
+                  shading="nearest", rasterized=True)
+    ax.set_aspect("equal")
+    ax.set_facecolor("white")
+    ax.set_title("Sonar", fontsize=8)
+    ax.set_xlabel("Across [m]", fontsize=7), ax.set_ylabel("Range [m]", fontsize=7)
+    ax.tick_params(labelsize=6)
+    for sp in ax.spines.values():
+        sp.set_visible(False)
+    fig.savefig(out / "intro_camera_sonar.pdf", dpi=300)
+    print("wrote", out / "intro_camera_sonar.pdf", fr["file_path"], fr["sonar_file_path"])
+
+
 if __name__ == "__main__":
     ap = ArgumentParser()
     ap.add_argument("--out", type=Path, default=Path.home() / "Dev/thesis/Thesis/figs")
@@ -114,3 +144,4 @@ if __name__ == "__main__":
     gt_overlay(a.out)
     gantry_colmap(a.out)
     turbidity(a.out)
+    opening(a.out)
