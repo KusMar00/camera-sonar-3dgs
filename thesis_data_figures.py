@@ -173,11 +173,11 @@ def _mesh_edge(scene, k, P, n_elev=40):
 SKY = (86 / 255, 180 / 255, 233 / 255)                                  # Okabe-Ito sky blue, readable on black
 
 
-def range_correction(out, frames=(19, 119, 229)):
+def range_correction(out, frames=(99, 139, 179)):
     """Sonar frames from the start, middle and end of the recording, drawn as fans (cleaned as in the fit, cropped
     to the target), with the range at which the mesh surface would appear in each beam, seen from the sonar position of the
     calibration and from the corrected one (moved 3.44 cm back along the boresight). The mesh is the same in both;
-    only the sonar position changes. Frames 19/119/229 are test views."""
+    only the sonar position changes. Frames 99/139/179 are test views from the middle of the recording, where the cleaned echo is strongest."""
     from uxo_gt import mesh_surface_samples
     before = SCENE.with_name(SCENE.name.replace("_sonarcal", ""))
     meta = json.load(open(SCENE / "transforms.json"))
