@@ -12,7 +12,7 @@
                  recorded one; only the camera images get synthetic turbidity, so the sonar panel is the same at
                  every level.
 
-5. range_correction: one cleaned sonar frame with the range at which the mesh would appear in each beam, from the
+5. range_correction: three sonar frames (start, middle, end) as fans with the range at which the mesh would appear in each beam, from the
                  calibrated sonar position and from the corrected one (-3.44 cm along the boresight,
                  uxo_gt.fit_sonar_translation). The mesh stays fixed; the sonar moves.
 6. sonar_cleaning: one ARIS frame as recorded and after the training reader's cleaning (MAD, 5 sigma).
@@ -170,28 +170,41 @@ def _mesh_edge(scene, k, P, n_elev=40):
     return edge
 
 
-def range_correction(out, k=119):
-    """One cleaned sonar frame (polar, cropped to the target) with the range at which the mesh surface would appear in
-    each beam, seen from the sonar position of the calibration and from the corrected one (moved 3.44 cm back along
-    the boresight). The mesh is the same in both; only the sonar position changes."""
+SKY = (86 / 255, 180 / 255, 233 / 255)                                  # Okabe-Ito sky blue, readable on black
+
+
+def range_correction(out, frames=(19, 119, 229)):
+    """Sonar frames from the start, middle and end of the recording, drawn as fans (as recorded, cropped to the
+    target), with the range at which the mesh surface would appear in each beam, seen from the sonar position of the
+    calibration and from the corrected one (moved 3.44 cm back along the boresight). The mesh is the same in both;
+    only the sonar position changes. Frames 19/119/229 are test views."""
     from uxo_gt import mesh_surface_samples
     before = SCENE.with_name(SCENE.name.replace("_sonarcal", ""))
     meta = json.load(open(SCENE / "transforms.json"))
     gt = np.load(SCENE / "gt_mesh.npz")
     P = mesh_surface_samples(gt["vertices"].astype(float), gt["faces"])
-    r, b = np.asarray(meta["sonar"]["ranges"]), np.degrees(meta["sonar"]["bearings"])
-    polar = _clean(np.load(SCENE / meta["frames"][k]["sonar_file_path"]))
-    e0, e1 = _mesh_edge(before, k, P), _mesh_edge(SCENE, k, P)
-    fig, a = plt.subplots(figsize=(4.4, 2.3), layout="constrained")
-    a.pcolormesh(b, r, polar, cmap="gray_r", vmin=0, vmax=np.percentile(polar[polar > 0], 99), shading="nearest",
-                 rasterized=True)
-    a.plot(b, e0, color=VERMILLION, lw=1.2, ls="--", label="Mesh seen from calibrated sonar position")
-    a.plot(b, e1, color=BLUE, lw=1.2, label="Mesh seen from corrected sonar position")
-    a.set_ylim(np.nanmin(e1) - 0.1, np.nanmax(e0) + 0.15), a.set_xlim(b[0], b[-1])
-    a.set_xlabel("Bearing [deg]", fontsize=7), a.set_ylabel("Range [m]", fontsize=7)
-    a.tick_params(labelsize=6), a.legend(fontsize=6, loc="lower right", frameon=False)
-    for sp in ("top", "right"):
-        a.spines[sp].set_visible(False)
+    r, b = np.asarray(meta["sonar"]["ranges"]), np.asarray(meta["sonar"]["bearings"])
+    R, B = np.meshgrid(r, b, indexing="ij")
+    fig, axes = plt.subplots(1, len(frames), figsize=(6.3, 2.0), layout="constrained")
+    for ax, k in zip(axes, frames):
+        polar = np.load(SCENE / meta["frames"][k]["sonar_file_path"]).astype(float)
+        e0, e1 = _mesh_edge(before, k, P), _mesh_edge(SCENE, k, P)
+        ax.set_facecolor("black")
+        ax.pcolormesh(R * np.sin(B), R * np.cos(B), polar, cmap="gray", vmin=0, vmax=np.percentile(polar, 99.9),
+                      shading="nearest", rasterized=True)
+        for e, c, ls, lab in ((e0, VERMILLION, "--", "Mesh seen from calibrated sonar position"),
+                              (e1, SKY, "-", "Mesh seen from corrected sonar position")):
+            ax.plot(e * np.sin(b), e * np.cos(b), color=c, lw=1.1, ls=ls, label=lab)
+        ok = np.isfinite(e1)
+        xc, yc = np.mean(e1[ok] * np.sin(b[ok])), np.mean(e1[ok] * np.cos(b[ok]))
+        ax.set_xlim(xc - 0.3, xc + 0.3), ax.set_ylim(yc - 0.2, yc + 0.2)
+        ax.set_aspect("equal")
+        ax.set_title(f"Frame {meta['frames'][k]['file_path'][-10:-4]}", fontsize=8)
+        ax.set_xlabel("Across [m]", fontsize=7)
+        ax.tick_params(labelsize=6)
+    axes[0].set_ylabel("Forward [m]", fontsize=7)
+    h, l = axes[0].get_legend_handles_labels()
+    fig.legend(h, l, loc="outside lower center", ncol=2, fontsize=7, frameon=False)
     fig.savefig(out / "uxo_range_correction.pdf", dpi=300)
     print("wrote", out / "uxo_range_correction.pdf")
 
