@@ -174,8 +174,8 @@ SKY = (86 / 255, 180 / 255, 233 / 255)                                  # Okabe-
 
 
 def range_correction(out, frames=(19, 119, 229)):
-    """Sonar frames from the start, middle and end of the recording, drawn as fans (as recorded, cropped to the
-    target), with the range at which the mesh surface would appear in each beam, seen from the sonar position of the
+    """Sonar frames from the start, middle and end of the recording, drawn as fans (cleaned as in the fit, cropped
+    to the target), with the range at which the mesh surface would appear in each beam, seen from the sonar position of the
     calibration and from the corrected one (moved 3.44 cm back along the boresight). The mesh is the same in both;
     only the sonar position changes. Frames 19/119/229 are test views."""
     from uxo_gt import mesh_surface_samples
@@ -187,10 +187,10 @@ def range_correction(out, frames=(19, 119, 229)):
     R, B = np.meshgrid(r, b, indexing="ij")
     fig, axes = plt.subplots(1, len(frames), figsize=(6.3, 2.0), layout="constrained")
     for ax, k in zip(axes, frames):
-        polar = np.load(SCENE / meta["frames"][k]["sonar_file_path"]).astype(float)
+        polar = _clean(np.load(SCENE / meta["frames"][k]["sonar_file_path"])).astype(float)   # as in the fit
         e0, e1 = _mesh_edge(before, k, P), _mesh_edge(SCENE, k, P)
         ax.set_facecolor("black")
-        ax.pcolormesh(R * np.sin(B), R * np.cos(B), polar, cmap="gray", vmin=0, vmax=np.percentile(polar, 99.9),
+        ax.pcolormesh(R * np.sin(B), R * np.cos(B), polar, cmap="gray", vmin=0, vmax=np.percentile(polar[polar > 0], 99),
                       shading="nearest", rasterized=True)
         for e, c, ls, lab in ((e0, VERMILLION, "--", "Mesh seen from calibrated sonar position"),
                               (e1, SKY, "-", "Mesh seen from corrected sonar position")):
