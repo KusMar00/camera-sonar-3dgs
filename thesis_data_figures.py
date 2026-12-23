@@ -12,9 +12,9 @@
                  recorded one; only the camera images get synthetic turbidity, so the sonar panel is the same at
                  every level.
 
-5. range_correction: one cleaned sonar frame with the nearest mesh range per beam before and after the -3.44 cm
-                 boresight shift (uxo_gt.fit_sonar_translation), and the measured-minus-mesh range of all beams of the
-                 odd frames (held out from the fit) before and after.
+5. range_correction: one cleaned sonar frame with the range at which the mesh would appear in each beam, from the
+                 calibrated sonar position and from the corrected one (-3.44 cm along the boresight,
+                 uxo_gt.fit_sonar_translation). The mesh stays fixed; the sonar moves.
 6. sonar_cleaning: one ARIS frame as recorded and after the training reader's cleaning (MAD, 5 sigma).
 7. mast3r_examples: Sonar-MASt3R camera images at levels 1, 4 and 8 from about the same arm pose, and the level-1
                  sonar frame as a fan.
@@ -171,10 +171,10 @@ def _mesh_edge(scene, k, P, n_elev=40):
 
 
 def range_correction(out, k=119):
-    """Left: one cleaned sonar frame (polar, cropped to the target) with the range of the nearest mesh surface per
-    beam, with the sonar poses before and after the -3.44 cm boresight shift. Right: measured minus mesh range over
-    all beams of the odd frames (the frames not used in the fit), before and after."""
-    from uxo_gt import mesh_surface_samples, sonar_edges
+    """One cleaned sonar frame (polar, cropped to the target) with the range at which the mesh surface would appear in
+    each beam, seen from the sonar position of the calibration and from the corrected one (moved 3.44 cm back along
+    the boresight). The mesh is the same in both; only the sonar position changes."""
+    from uxo_gt import mesh_surface_samples
     before = SCENE.with_name(SCENE.name.replace("_sonarcal", ""))
     meta = json.load(open(SCENE / "transforms.json"))
     gt = np.load(SCENE / "gt_mesh.npz")
@@ -182,32 +182,18 @@ def range_correction(out, k=119):
     r, b = np.asarray(meta["sonar"]["ranges"]), np.degrees(meta["sonar"]["bearings"])
     polar = _clean(np.load(SCENE / meta["frames"][k]["sonar_file_path"]))
     e0, e1 = _mesh_edge(before, k, P), _mesh_edge(SCENE, k, P)
-    fig, (a, h) = plt.subplots(1, 2, figsize=(6.3, 2.2), layout="constrained", width_ratios=[1.2, 1])
+    fig, a = plt.subplots(figsize=(4.4, 2.3), layout="constrained")
     a.pcolormesh(b, r, polar, cmap="gray_r", vmin=0, vmax=np.percentile(polar[polar > 0], 99), shading="nearest",
                  rasterized=True)
-    a.plot(b, e0, color=VERMILLION, lw=1.2, ls="--", label="Mesh, before")
-    a.plot(b, e1, color=BLUE, lw=1.2, label="Mesh, after")
-    rows = np.nanmin(e1)
-    a.set_ylim(rows - 0.1, np.nanmax(e0) + 0.15), a.set_xlim(b[0], b[-1])
+    a.plot(b, e0, color=VERMILLION, lw=1.2, ls="--", label="Mesh seen from calibrated sonar position")
+    a.plot(b, e1, color=BLUE, lw=1.2, label="Mesh seen from corrected sonar position")
+    a.set_ylim(np.nanmin(e1) - 0.1, np.nanmax(e0) + 0.15), a.set_xlim(b[0], b[-1])
     a.set_xlabel("Bearing [deg]", fontsize=7), a.set_ylabel("Range [m]", fontsize=7)
     a.tick_params(labelsize=6), a.legend(fontsize=6, loc="lower right", frameon=False)
-    a.set_title(f"Cleaned sonar frame (test view {meta['frames'][k]['file_path'][-10:-4]})", fontsize=8)
-    odd = list(range(1, len(meta["frames"]), 2))
-    m0, m1 = sonar_edges(before, odd), sonar_edges(SCENE, odd)
-    bins = np.linspace(-8, 8, 65)
-    for m, c, lab in ((m0, VERMILLION, "Before"), (m1, BLUE, "After")):
-        e = 100 * m["e"]
-        h.hist(e, bins, color=c, alpha=0.55, label=f"{lab} (median {np.median(e) + 0:.1f} cm)".replace("-0.0", "0.0"))
-    h.axvline(0, color="0.3", lw=0.6)
-    h.set_xlabel("Measured minus mesh range [cm]", fontsize=7), h.set_ylabel("Beams", fontsize=7)
-    h.tick_params(labelsize=6), h.legend(fontsize=6, frameon=False, loc="upper left")
-    h.set_title("All beams, odd frames (not used in the fit)", fontsize=8)
-    for ax in (a, h):
-        for sp in ("top", "right"):
-            ax.spines[sp].set_visible(False)
+    for sp in ("top", "right"):
+        a.spines[sp].set_visible(False)
     fig.savefig(out / "uxo_range_correction.pdf", dpi=300)
-    print("wrote", out / "uxo_range_correction.pdf", "median before/after [cm]", 100 * np.median(m0["e"]),
-          100 * np.median(m1["e"]), "n", len(m0["e"]), len(m1["e"]))
+    print("wrote", out / "uxo_range_correction.pdf")
 
 
 # --------------------------------------------------------------------------------------------- sonar cleaning (6)
